@@ -92,14 +92,15 @@ site de jumelage par code à 8 caractères et une image de menu envoyée directe
    | `PREFIX` | `.` | Préfixe par défaut |
    | `WHATSAPP_NUMBER` | `242060000000` | Jumelage automatique au démarrage (sinon via le site) |
    | `PUBLIC_URL` | `https://…up.railway.app` | Adresse affichée dans les journaux |
-   | `EXTRA_PORTS` | `2420` | Ports d'écoute en plus de `PORT` (2420 par défaut) |
+   | `EXTRA_PORTS` | `8080,2420` | Ports d'écoute en plus de `PORT` (8080 et 2420 par défaut) |
 
-   > **Port** : ne fixe pas `PORT` toi-même sur Railway. Railway fournit `PORT` et y fait
-   > pointer ton domaine. Si tu préfères un port cible précis (ex. 2420 dans
-   > *Settings → Networking → Public Networking*), laisse `EXTRA_PORTS=2420` (valeur par
-   > défaut) : le bot écoute à la fois sur `PORT` et sur 2420. Une erreur **502
-   > « Application failed to respond »** signifie que le domaine pointe vers un port où
-   > rien n'écoute : ajoute ce port dans `EXTRA_PORTS` ou remets le port cible sur `PORT`.
+   > **Port** : idéalement, ne fixe pas `PORT` toi-même sur Railway. Railway fournit
+   > `PORT` et y fait pointer ton domaine. Par défaut, le bot écoute sur `PORT`, sur 8080
+   > et sur 2420 : le site répond donc aussi quand le domaine public est réglé sur 8080
+   > (*Settings → Networking → Public Networking*, port cible) ou sur 2420. Une erreur
+   > **502 « Application failed to respond »** signifie que le domaine pointe vers un port
+   > où rien n'écoute : mets ce port cible dans `EXTRA_PORTS` (séparés par des virgules)
+   > ou remets le port cible sur la valeur de `PORT`.
 
 3. **Volume (recommandé)** : ajoute un volume monté sur `/app/data`. Sans volume, la session
    WhatsApp est perdue à chaque redéploiement et il faut se rejumeler.

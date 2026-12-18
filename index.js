@@ -5,9 +5,9 @@
  * Démarre le site de jumelage (HTTP) puis la session WhatsApp du bot.
  *
  * Le serveur écoute sur PORT (fourni par Railway, 3000 par défaut) et aussi
- * sur les ports listés dans EXTRA_PORTS (2420 par défaut) : si le domaine
- * public de Railway est configuré sur un port cible différent de PORT, le
- * site répond quand même.
+ * sur les ports listés dans EXTRA_PORTS (8080 et 2420 par défaut) : si le
+ * domaine public de Railway est configuré sur un port cible différent de
+ * PORT, le site répond quand même.
  */
 
 const { config } = require('./src/config');
