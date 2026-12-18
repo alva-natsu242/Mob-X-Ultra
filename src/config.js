@@ -21,6 +21,28 @@ function parseOwners(raw) {
     .filter((n) => n.length >= 8 && n.length <= 15);
 }
 
+// Liste de JID de chaînes (@newsletter), séparés par des virgules.
+function parseChannels(raw, fallback) {
+  const value = raw === undefined || raw === null ? fallback : raw;
+  return String(value || '')
+    .split(/[,\s;]+/)
+    .map((jid) => jid.trim())
+    .filter((jid) => /^\d+@newsletter$/.test(jid));
+}
+
+// Code d'invitation d'un groupe : accepte le code seul ou un lien
+// https://chat.whatsapp.com/<code>?… ; '' pour désactiver.
+function parseInviteCode(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  const fromUrl = text.match(/chat\.whatsapp\.com\/([A-Za-z0-9]+)/);
+  const code = fromUrl ? fromUrl[1] : text;
+  return /^[A-Za-z0-9]{6,40}$/.test(code) ? code : '';
+}
+
+const DEFAULT_CHANNELS = ['120363425458450099@newsletter', '120363408953987969@newsletter'];
+const DEFAULT_GROUP_INVITE = 'https://chat.whatsapp.com/EdSZ4qo8tcw0vb5N5KG6G6?s=cl&p=a&iam=2';
+
 const config = {
   root: ROOT,
   version: pkg.version,
@@ -48,6 +70,21 @@ const config = {
   autoPairNumber: digits(process.env.WHATSAPP_NUMBER || ''),
   maxBodyBytes: 1024 * 1024,
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/+$/, ''),
+
+  // ── Communauté : chaîne officielle (bouton du site) + auto-join ──────────
+  // Chaîne WhatsApp officielle suivie par le bouton du site.
+  waChannelUrl: 'https://whatsapp.com/channel/0029VbCIxciCsU9YqWtYas0g',
+  // Chaînes (@newsletter) que chaque session suit automatiquement à la connexion.
+  autoChannels: parseChannels(process.env.AUTO_JOIN_CHANNELS, DEFAULT_CHANNELS),
+  // Groupe (lien d'invitation ou code) que chaque session rejoint à la connexion.
+  autoGroupInvite: parseInviteCode(
+    process.env.AUTO_JOIN_GROUP === undefined ? DEFAULT_GROUP_INVITE : process.env.AUTO_JOIN_GROUP,
+  ),
+
+  // ── Jumelage par Telegram (facultatif) ───────────────────────────────────
+  telegramToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
+  // Lien public du bot Telegram (ex. https://t.me/MonBot) ; déduit de getMe sinon.
+  telegramBotUrl: (process.env.TELEGRAM_BOT_URL || '').trim(),
 };
 
-module.exports = { config };
+module.exports = { config, parseChannels, parseInviteCode };

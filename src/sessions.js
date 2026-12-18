@@ -94,7 +94,7 @@ class SessionManager {
       if (fs.existsSync(path.join(target, 'session', 'creds.json'))) return;
       fs.mkdirSync(target, { recursive: true });
       fs.renameSync(legacySession, path.join(target, 'session'));
-      for (const name of ['settings.json', 'owners.json', 'groups.json', 'reports.json']) {
+      for (const name of ['settings.json', 'owners.json', 'groups.json', 'reports.json', 'community.json']) {
         const from = path.join(config.dataDir, name);
         if (fs.existsSync(from)) fs.renameSync(from, path.join(target, name));
       }

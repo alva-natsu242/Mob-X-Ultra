@@ -215,6 +215,7 @@ async function main() {
       JSON.stringify({ registered: true, me: { id: '242060000007:1@s.whatsapp.net' } }),
     );
     fs.writeFileSync(path.join(legacyRoot, 'settings.json'), JSON.stringify({ prefix: '!' }));
+    fs.writeFileSync(path.join(legacyRoot, 'community.json'), JSON.stringify({ channels: {}, group: 'abc' }));
     const realDataDir = config.dataDir;
     config.dataDir = legacyRoot;
     try {
@@ -226,6 +227,10 @@ async function main() {
     assert(
       fs.existsSync(path.join(migrated, 'session', 'creds.json')) && fs.existsSync(path.join(migrated, 'settings.json')),
       'migration : ancienne session déplacée dans data/sessions/<numéro>/',
+    );
+    assert(
+      fs.existsSync(path.join(migrated, 'community.json')),
+      'migration : community.json copié dans la session',
     );
 
     // Gestionnaire : masquage, limite, actions propriétaire.
@@ -366,28 +371,330 @@ async function main() {
 
   /* 6. Fichiers du site et image du menu -------------------------------- */
   section('Site et image');
-  for (const rel of ['index.js', 'src/sessions.js', 'src/web/server.js', 'src/web/public/index.html', 'src/web/public/style.css', 'src/web/public/app.js', 'src/web/public/favicon.svg']) {
+  for (const rel of ['index.js', 'src/sessions.js', 'src/telegram.js', 'src/web/server.js', 'src/web/public/index.html', 'src/web/public/style.css', 'src/web/public/app.js', 'src/web/public/favicon.svg']) {
     assert(fs.existsSync(path.join(ROOT, rel)), `fichier présent : ${rel}`);
   }
   const menuImage = path.join(config.assetsDir, 'menu.jpg');
   assert(fs.existsSync(menuImage) && fs.statSync(menuImage).size > 20000, 'image du menu présente (assets/menu.jpg)');
+  assert(!fs.existsSync(path.join(config.assetsDir, 'menu-bg.jpg')), 'ancienne image d\'arrière-plan supprimée');
+  const menuSrc = fs.readFileSync(path.join(ROOT, 'src/bot.js'), 'utf8');
+  assert(
+    /menu\.jpg/.test(menuSrc) && /image:\s*(?:imageBuffer|fs\.readFileSync\(imagePath\))/.test(menuSrc),
+    'sendMainMenu : envoie assets/menu.jpg avec la légende du menu',
+  );
+
   const html = fs.readFileSync(path.join(ROOT, 'src/web/public/index.html'), 'utf8');
-  assert(html.includes('Alva Dev'), 'le site signe Alva Dev');
-  assert(!/https?:\/\/(?!fonts\.)/.test(html.replace(/https:\/\/fonts\.(googleapis|gstatic)\.com/g, '')), 'le site ne charge aucune ressource externe hors polices');
   const appJs = fs.readFileSync(path.join(ROOT, 'src/web/public/app.js'), 'utf8');
-  assert(!appJs.includes('intro-cmd'), 'app.js ne référence plus l\'ancien texte d\'intro');
+  const css = fs.readFileSync(path.join(ROOT, 'src/web/public/style.css'), 'utf8');
+  assert(!html.includes('Alva Dev') && !/dépôt|github|baileys/i.test(html), 'site : aucune mention du Dev, du dépôt ou de baileys');
   assert(
-    html.includes('id="btn-new-pair"') && html.includes('id="linked-items"') && html.includes('id="btn-back-connected"'),
-    'site : bouton « Jumeler un autre numéro », liste des appareils et retour',
+    !html.includes('linked-items') && !html.includes('owner-') && !html.includes('Appareils liés</h') && !html.includes('session'),
+    'site : aucune liste d\'appareils ni bloc propriétaire',
   );
   assert(
-    !html.includes('class="chips"') && !html.includes('Une fois lié') && !html.includes('intro-text'),
-    'site : paragraphe d\'intro, chips et note retirés',
+    !appJs.includes('/api/session/') && !appJs.includes('linked-items') && !appJs.includes('owner') && !/\bsessions\b/.test(appJs) && !/\btotals\b/.test(appJs),
+    'app.js : ne lit plus sessions/totals et ne cible plus /api/session/',
   );
   assert(
-    appJs.includes('/api/session/') && appJs.includes('mx-attempt') && appJs.includes('?attempt='),
-    'app.js : suit la tentative et cible les actions propriétaire par session',
+    appJs.includes('mx-attempt') && appJs.includes('mx-linked') && appJs.includes('?attempt='),
+    'app.js : suit la tentative du visiteur (?attempt=) et mémorise l\'état lié (sessionStorage)',
   );
+  assert(
+    html.includes('https://whatsapp.com/channel/0029VbCIxciCsU9YqWtYas0g') &&
+      html.includes('btn-channel') &&
+      html.includes('wa-logo') &&
+      html.includes('Suivre la chaîne WhatsApp') &&
+      /class="wa-logo"[\s\S]*?<path[\s\S]*?M17\.472/.test(html),
+    'site : bouton « Suivre la chaîne WhatsApp » avec le logo WhatsApp et le bon lien',
+  );
+  assert(css.includes('.btn-channel') && css.includes('.wa-logo'), 'style : styles du bouton chaîne et du logo');
+  const htmlNoLink = html.replace(/<a[\s\S]*?<\/a>/g, '').replace(/https:\/\/fonts\.(googleapis|gstatic)\.com/g, '');
+  assert(
+    !/https?:\/\//.test(htmlNoLink),
+    'le site ne charge aucune ressource externe hors polices (le lien chaîne est un <a>)',
+  );
+  assert(
+    html.includes('id="btn-new-pair"') && html.includes('id="view-connected"') && html.includes('id="view-code"'),
+    'site : vues formulaire, code et connecté avec « Jumeler un autre numéro »',
+  );
+
+  /* 7. Communauté : chaînes suivies + groupe rejoint -------------------- */
+  section('Chaînes et groupe');
+  const { parseChannels, parseInviteCode } = require('../src/config');
+  assert(
+    parseChannels(undefined, '120363425458450099@newsletter, 42@newsletter').join('|') === '120363425458450099@newsletter|42@newsletter',
+    'parseChannels : liste de JID @newsletter (valeur par défaut)',
+  );
+  assert(parseChannels('', '120363425458450099@newsletter').length === 0, 'parseChannels : chaîne vide → désactivé');
+  assert(parseChannels('pas-un-jid, 123@s.whatsapp.net, 55@newsletter').join('|') === '55@newsletter', 'parseChannels : ignore les entrées invalides');
+  assert(
+    parseInviteCode('https://chat.whatsapp.com/EdSZ4qo8tcw0vb5N5KG6G6?s=cl&p=a&iam=2') === 'EdSZ4qo8tcw0vb5N5KG6G6',
+    'parseInviteCode : extrait le code d\'un lien d\'invitation',
+  );
+  assert(parseInviteCode('EdSZ4qo8tcw0vb5N5KG6G6') === 'EdSZ4qo8tcw0vb5N5KG6G6', 'parseInviteCode : accepte le code seul');
+  assert(parseInviteCode('') === '', 'parseInviteCode : vide → désactivé');
+  if (!process.env.AUTO_JOIN_CHANNELS) {
+    assert(
+      (config.autoChannels || []).includes('120363425458450099@newsletter') &&
+        (config.autoChannels || []).includes('120363408953987969@newsletter') &&
+        (config.autoChannels || []).length === 2,
+      'config.autoChannels : les 2 chaînes par défaut',
+    );
+  }
+  if (!process.env.AUTO_JOIN_GROUP) {
+    assert(config.autoGroupInvite === 'EdSZ4qo8tcw0vb5N5KG6G6', 'config.autoGroupInvite : groupe par défaut');
+  }
+  assert(
+    config.waChannelUrl === 'https://whatsapp.com/channel/0029VbCIxciCsU9YqWtYas0g',
+    'config.waChannelUrl : chaîne officielle',
+  );
+
+  const joinTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mobx-join-'));
+  const savedChannels = config.autoChannels;
+  const savedGroup = config.autoGroupInvite;
+  try {
+    config.autoChannels = ['120363425458450099@newsletter', '120363408953987969@newsletter'];
+    config.autoGroupInvite = 'EdSZ4qo8tcw0vb5N5KG6G6';
+    const joinBot = new MobXBot({ logger, dataDir: path.join(joinTmp, 'bot'), ownerNumber: '242060000001' });
+    const followed = [];
+    const invited = [];
+    const fakeSock = {
+      user: { id: '242060000001:1@s.whatsapp.net' },
+      sendMessage: async () => ({ key: { id: 'W1' } }),
+      newsletterFollow: async (jid) => {
+        followed.push(jid);
+      },
+      groupAcceptInvite: async (code) => {
+        invited.push(code);
+        return '120363000000000000@g.us';
+      },
+    };
+    await joinBot.joinCommunity(fakeSock);
+    assert(
+      followed.length === 2 && followed[0] === '120363425458450099@newsletter' && followed[1] === '120363408953987969@newsletter',
+      'joinCommunity : suit les 2 chaînes',
+    );
+    assert(invited.length === 1 && invited[0] === 'EdSZ4qo8tcw0vb5N5KG6G6', 'joinCommunity : rejoint le groupe');
+    assert(
+      joinBot.store.channelJoined('120363425458450099@newsletter') &&
+        joinBot.store.channelJoined('120363408953987969@newsletter') &&
+        joinBot.store.groupJoined('EdSZ4qo8tcw0vb5N5KG6G6') &&
+        fs.existsSync(path.join(joinBot.dataDir, 'community.json')),
+      'joinCommunity : état mémorisé dans community.json',
+    );
+
+    await joinBot.joinCommunity(fakeSock);
+    assert(followed.length === 2 && invited.length === 1, 'joinCommunity : 2e connexion → aucune nouvelle tentative');
+
+    // Échec (hors « déjà membre ») : non mémorisé, retenté plus tard.
+    const failBot = new MobXBot({ logger, dataDir: path.join(joinTmp, 'bot-fail'), ownerNumber: '242060000002' });
+    let failCalls = 0;
+    await failBot.joinCommunity({
+      newsletterFollow: async () => {
+        failCalls += 1;
+        throw new Error('not-authorized');
+      },
+      groupAcceptInvite: async () => {
+        failCalls += 1;
+        throw new Error('rate-overlimit');
+      },
+    });
+    assert(
+      failCalls === 3 && !failBot.store.channelJoined('120363425458450099@newsletter') && !failBot.store.groupJoined('EdSZ4qo8tcw0vb5N5KG6G6'),
+      'joinCommunity : échec non mémorisé (retente à la prochaine connexion)',
+    );
+
+    // « conflict » / « already » = déjà membre → mémorisé.
+    const alreadyBot = new MobXBot({ logger, dataDir: path.join(joinTmp, 'bot-already'), ownerNumber: '242060000003' });
+    config.autoChannels = [];
+    config.autoGroupInvite = 'GROUPEGENERIQUE1';
+    await alreadyBot.joinCommunity({
+      groupAcceptInvite: async () => {
+        throw new Error('boom');
+      },
+    });
+    assert(alreadyBot.store.groupJoined('GROUPEGENERIQUE1') === false, 'joinCommunity : échec générique → groupe non marqué');
+    config.autoGroupInvite = 'GROUPECONFLIT22';
+    await alreadyBot.joinCommunity({
+      groupAcceptInvite: async () => {
+        throw new Error('conflict');
+      },
+    });
+    assert(alreadyBot.store.groupJoined('GROUPECONFLIT22'), 'joinCommunity : « conflict » (déjà membre) → marqué rejoint');
+
+    // onReady : bienvenue puis communauté.
+    const readyBot = new MobXBot({ logger, dataDir: path.join(joinTmp, 'bot-ready'), ownerNumber: '242060000004' });
+    let welcomed = 0;
+    let community = 0;
+    readyBot.sendWelcome = async () => {
+      welcomed += 1;
+    };
+    readyBot.joinCommunity = async () => {
+      community += 1;
+    };
+    await readyBot.onReady(fakeSock);
+    assert(welcomed === 1 && community === 1, 'onReady : message de bienvenue puis chaînes/groupe');
+  } finally {
+    config.autoChannels = savedChannels;
+    config.autoGroupInvite = savedGroup;
+    fs.rmSync(joinTmp, { recursive: true, force: true });
+  }
+
+  /* 8. Jumelage par Telegram ------------------------------------------- */
+  section('Telegram');
+  const { createTelegram, parseCommand, prettyCode } = require('../src/telegram');
+  assert(
+    (() => {
+      const c = parseCommand('/pair@MobXBot 242 06 123 4567');
+      return c && c.name === 'pair' && c.mention === 'mobxbot' && c.args === '242 06 123 4567';
+    })(),
+    'parseCommand : /pair@bot avec arguments',
+  );
+  assert(parseCommand('/Aide')?.name === 'aide', 'parseCommand : insensible à la casse');
+  assert(parseCommand('bonjour') === null, 'parseCommand : texte simple → null');
+  assert(prettyCode('abcd1234') === 'ABCD-1234', 'prettyCode : ABCD-1234');
+  assert(prettyCode('ABCD-1234') === 'ABCD-1234', 'prettyCode : idempotent');
+
+  const tg = createTelegram({ manager: { status: () => ({ attempt: null }) }, logger, token: '' });
+  assert((await tg.start()) === false, 'Telegram : sans jeton, start() renvoie false');
+
+  const tgAttempts = new Map();
+  const paired = [];
+  const tgManager = {
+    async requestPairing(number) {
+      paired.push(number);
+      const attempt = { id: `att${paired.length}`, state: 'starting', code: null, connected: false };
+      tgAttempts.set(attempt.id, attempt);
+      return attempt;
+    },
+    status(id) {
+      return { attempt: tgAttempts.get(id) || null };
+    },
+  };
+  const tgCalls = [];
+  const fakeFetch = async (url, opts) => {
+    const method = String(url).split('/').pop();
+    const payload = opts.body ? JSON.parse(opts.body) : {};
+    tgCalls.push({ method, payload });
+    let result = true;
+    if (method === 'getMe') result = { id: 1, username: 'MobXTestBot' };
+    if (method === 'getUpdates') result = [];
+    if (method === 'sendMessage') result = { message_id: tgCalls.length };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, result }) };
+  };
+  const tgBot = createTelegram({
+    manager: tgManager,
+    logger,
+    token: '123:TEST',
+    apiBase: 'https://tg.test',
+    fetchImpl: fakeFetch,
+  });
+  const sentTo = (chatId) => tgCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === chatId).map((c) => c.payload.text);
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: false }, text: '/start' } });
+    assert(sentTo(10).length === 1 && /\/pair/.test(sentTo(10)[0]) && /Appareils liés/.test(sentTo(10)[0]), 'Telegram : /start → aide');
+
+    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: true }, text: '/start' } });
+    assert(sentTo(10).length === 1 && paired.length === 0, 'Telegram : messages des bots ignorés');
+
+    await tgBot.handleUpdate({ message: { chat: { id: 20, type: 'group' }, from: { is_bot: false }, text: '/pair 242061234567' } });
+    assert(
+      paired.length === 0 && /en privé/.test(sentTo(20).at(-1) || ''),
+      'Telegram : /pair refusé dans un groupe',
+    );
+
+    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: false }, text: '/pair 12' } });
+    assert(paired.length === 0 && /invalide/i.test(sentTo(10).at(-1) || ''), 'Telegram : numéro invalide refusé');
+
+    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: false }, text: '/pair +242 06 123 4567' } });
+    assert(paired.length === 1 && paired[0] === '242061234567', 'Telegram : /pair transmet le numéro au gestionnaire');
+    assert(/prépare le code/i.test(sentTo(10).at(-1) || ''), 'Telegram : message d\'attente envoyé');
+
+    // Le gestionnaire passe à l'état « code » : le bot envoie le code formaté.
+    tgAttempts.get('att1').state = 'code';
+    tgAttempts.get('att1').code = 'wxyz9876';
+    await sleep(1500);
+    assert(
+      sentTo(10).some((t) => /WXYZ-9876/.test(t)) && sentTo(10).filter((t) => /WXYZ-9876/.test(t)).length === 1,
+      'Telegram : code de jumelage envoyé une seule fois (ABCD-1234)',
+    );
+
+    tgAttempts.get('att1').connected = true;
+    tgAttempts.get('att1').state = 'connected';
+    await sleep(1800);
+    assert(sentTo(10).some((t) => /Appareil lié/.test(t)), 'Telegram : confirmation « Appareil lié »');
+
+    // Annulation : plus aucun message après /annuler.
+    await tgBot.handleUpdate({ message: { chat: { id: 30, type: 'private' }, from: { is_bot: false }, text: '/pair 242069999999' } });
+    await tgBot.handleUpdate({ message: { chat: { id: 30, type: 'private' }, from: { is_bot: false }, text: '/annuler' } });
+    const before = sentTo(30).length;
+    tgAttempts.get('att2').state = 'code';
+    tgAttempts.get('att2').code = 'zzzz1111';
+    await sleep(1500);
+    assert(
+      sentTo(30).length === before && /annulé/i.test(sentTo(30).at(-1) || ''),
+      'Telegram : /annuler arrête le suivi',
+    );
+  } finally {
+    tgBot.stop();
+  }
+
+  /* 9. API du site : minimale (aucune session exposée) ------------------- */
+  section('API du site');
+  const http = require('http');
+  const { createServer } = require('../src/web/server');
+  const apiLogger = { info() {}, warn() {}, error() {}, debug() {} };
+  const apiManager = {
+    status(attemptId) {
+      return { attempt: attemptId === 'abc123' ? { id: 'abc123', state: 'code', code: 'ABCD1234' } : null };
+    },
+    attemptView(a) {
+      return a;
+    },
+    async requestPairing(number) {
+      const error = new Error('Numéro invalide.');
+      error.status = 400;
+      throw error;
+    },
+  };
+  const api = createServer({ manager: apiManager, logger: apiLogger });
+  await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
+  const apiBase = `http://127.0.0.1:${api.address().port}`;
+  try {
+    const res = await fetch(`${apiBase}/api/status`);
+    const body = await res.json();
+    assert(res.status === 200 && body.ok === true && body.status.attempt === null, 'GET /api/status : ok, tentative nulle');
+    assert(
+      !('sessions' in body.status) && !('totals' in body.status) && !('connected' in body) && !/24206|sid|number/i.test(JSON.stringify(body)),
+      'GET /api/status : aucune session, aucun compteur, aucun numéro',
+    );
+    const res2 = await fetch(`${apiBase}/api/status?attempt=abc123`);
+    const body2 = await res2.json();
+    assert(body2.status.attempt?.id === 'abc123' && body2.status.attempt.code === 'ABCD1234', 'GET /api/status?attempt= : renvoie la tentative demandée');
+
+    const bad = await fetch(`${apiBase}/api/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ number: 'abc' }),
+    });
+    assert(bad.status === 400 && (await bad.json()).ok === false, 'POST /api/pair : numéro invalide → 400');
+
+    const owner = await fetch(`${apiBase}/api/session/abcd1234/restart`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ number: '242060000001' }),
+    });
+    assert(owner.status === 404, 'POST /api/session/:sid/restart : route retirée (404)');
+    const owner2 = await fetch(`${apiBase}/api/session/abcd1234/logout`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ number: '242060000001', confirm: true }),
+    });
+    assert(owner2.status === 404, 'POST /api/session/:sid/logout : route retirée (404)');
+  } finally {
+    await new Promise((resolve) => api.close(resolve));
+  }
 
   console.log(`\n${failures ? '✗' : '✓'} ${checks - failures}/${checks} vérifications réussies.`);
   process.exit(failures ? 1 : 0);

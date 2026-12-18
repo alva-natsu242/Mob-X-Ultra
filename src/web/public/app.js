@@ -2,9 +2,9 @@
   'use strict';
 
   /* Mob-X-Ultra — logique du site de jumelage.
-     Interroge /api/status en boucle et affiche la vue correspondant à l'état :
-     formulaire → préparation → code → connecté (avec la liste des appareils
-     liés et le bouton « Jumeler un autre numéro »). */
+     Chaque visiteur relie son propre numéro : formulaire → préparation → code
+     → appareil lié. La page n'affiche rien d'autre : ni liste d'appareils, ni
+     informations sur les autres appareils. */
 
   const $ = (id) => document.getElementById(id);
 
@@ -25,28 +25,11 @@
   const pairSubmit = $('pair-submit');
   const pairSubmitLabel = $('pair-submit-label');
   const formError = $('form-error');
-  const btnBack = $('btn-back-connected');
 
   const codeDisplay = $('code-display');
   const copyBtn = $('copy-code');
   const newCodeBtn = $('new-code');
-
-  const connectedTitle = $('connected-title');
-  const connectedNumber = $('connected-number');
-  const factPrefix = $('fact-prefix');
-  const factMode = $('fact-mode');
-  const factUptime = $('fact-uptime');
-  const hintCmd = $('hint-cmd');
-
-  const linkedCount = $('linked-count');
-  const linkedItems = $('linked-items');
   const btnNewPair = $('btn-new-pair');
-
-  const ownerForm = $('owner-form');
-  const ownerInput = $('owner-number');
-  const ownerFeedbackEl = $('owner-feedback');
-  const btnRestart = $('btn-restart');
-  const btnLogout = $('btn-logout');
 
   const toastEl = $('toast');
 
@@ -59,63 +42,39 @@
   };
 
   let currentView = null;
-  let lastStatus = null;
   let lastCode = null;
   let pollTimer = null;
   let busy = false;
   let cooldownTimer = null;
-  let logoutArmed = false;
-  let armTimer = null;
   let toastTimer = null;
-  // Jumelage en cours : tentative suivie (conservée dans le navigateur pour
-  // retrouver le code après un rechargement de la page).
-  let attemptId = storageGet('mx-attempt');
-  // Vrai quand l'utilisateur ouvre le formulaire pour ajouter un numéro alors
-  // que des appareils sont déjà liés.
-  let adding = false;
-  // Dernière erreur de jumelage affichée dans le bandeau.
+  // Tentative de jumelage suivie (gardée dans le navigateur pour retrouver le
+  // code après un rechargement de la page).
+  let attemptId = storageGet(localStorage, 'mx-attempt');
+  // Vrai juste après un jumelage réussi (le temps de l'onglet).
+  let linked = storageGet(sessionStorage, 'mx-linked') === '1';
+  let localNumber = storageGet(localStorage, 'mx-number');
   let savedError = '';
 
   /* ── stockage local (tolérant aux navigateurs privés) ─────────────────── */
 
-  function storageGet(key) {
+  function storageGet(store, key) {
     try {
-      return localStorage.getItem(key) || '';
+      return store.getItem(key) || '';
     } catch {
       return '';
     }
   }
 
-  function storageSet(key, value) {
+  function storageSet(store, key, value) {
     try {
-      if (value) localStorage.setItem(key, value);
-      else localStorage.removeItem(key);
+      if (value) store.setItem(key, value);
+      else store.removeItem(key);
     } catch {
       /* stockage indisponible : l'état reste en mémoire */
     }
   }
 
-  let localNumber = storageGet('mx-number');
-
   const digitsOf = (value) => String(value || '').replace(/\D/g, '');
-
-  // Même masquage que le serveur : +242065141056 → « +242 •••• 56 ».
-  function maskDigits(raw) {
-    const digits = digitsOf(raw);
-    if (!digits) return '';
-    if (digits.length <= 4) return `+${digits}`;
-    return `+${digits.slice(0, 3)} •••• ${digits.slice(-2)}`;
-  }
-
-  function emptyStatus() {
-    return {
-      connected: false,
-      totals: { sessions: 0, connected: 0, max: 100 },
-      sessions: [],
-      attempt: null,
-      uptimeSeconds: 0,
-    };
-  }
 
   /* ── petits utilitaires d'interface ───────────────────────────────────── */
 
@@ -126,24 +85,9 @@
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
   }
 
-  function formatUptime(totalSeconds) {
-    let s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
-    if (s < 60) return `${s} s`;
-    const minutes = Math.floor(s / 60);
-    if (minutes < 60) return `${minutes} min`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours} h ${minutes % 60} min`;
-    return `${Math.floor(hours / 24)} j ${hours % 24} h`;
-  }
-
   function showFormError(text) {
     formError.textContent = text || '';
     formError.hidden = !text;
-  }
-
-  function ownerFeedback(text, isError = false) {
-    ownerFeedbackEl.textContent = text || '';
-    ownerFeedbackEl.classList.toggle('is-error', Boolean(isError));
   }
 
   function setBusy(value) {
@@ -152,13 +96,9 @@
     pairSubmitLabel.textContent = value ? 'Envoi de la demande…' : 'Recevoir le code';
   }
 
-  function prefillOwner() {
-    if (!ownerInput.value && localNumber) ownerInput.value = localNumber;
-  }
-
   function setAttempt(id) {
     attemptId = id || '';
-    storageSet('mx-attempt', attemptId);
+    storageSet(localStorage, 'mx-attempt', attemptId);
   }
 
   /* ── cooldown du bouton « nouveau code » ──────────────────────────────── */
@@ -183,14 +123,9 @@
 
   /* ── vues ─────────────────────────────────────────────────────────────── */
 
-  function viewFor(status, attempt) {
-    if (attempt) {
-      if (attempt.state === 'code' && attempt.code) return 'code';
-      return 'pending';
-    }
-    const linked = Number(status.totals?.sessions) || 0;
-    if (linked > 0 && !adding) return 'connected';
-    return 'form';
+  function viewFor(attempt) {
+    if (attempt) return attempt.state === 'code' && attempt.code ? 'code' : 'pending';
+    return linked ? 'connected' : 'form';
   }
 
   function showView(next, prev) {
@@ -199,14 +134,9 @@
     for (const [key, el] of Object.entries(views)) el.hidden = key !== next;
 
     if (next === 'code') startCooldown();
-    if (next === 'connected') {
-      if (prev !== 'connected') ownerFeedback('');
-      prefillOwner();
-    }
-    if (next === 'form') {
-      disarmLogout();
-      const linked = Number(lastStatus?.totals?.sessions) || 0;
-      btnBack.hidden = linked === 0;
+    if (next === 'connected' && prev !== 'connected') {
+      savedError = '';
+      errBanner.hidden = true;
     }
     if (next !== 'form') showFormError('');
   }
@@ -220,85 +150,26 @@
     startCooldown();
   }
 
-  function primarySession(status) {
-    const linked = (status.sessions || []).filter((s) => s.paired);
-    return linked.find((s) => s.connected) || linked[0] || null;
-  }
-
-  function renderLinked(status) {
-    const sessions = status.sessions || [];
-    const totals = status.totals || { sessions: 0, max: 100 };
-    linkedCount.textContent = `${Number(totals.sessions) || 0} / ${Number(totals.max) || 100}`;
-    linkedItems.replaceChildren();
-
-    for (const session of sessions) {
-      const li = document.createElement('li');
-      const state = session.connected ? 'connected' : session.paired ? 'offline' : 'draft';
-      li.className = 'linked-item';
-      li.dataset.state = state;
-
-      const dot = document.createElement('i');
-      dot.className = 'linked-dot';
-      dot.setAttribute('aria-hidden', 'true');
-
-      const info = document.createElement('div');
-      info.className = 'linked-info';
-      const num = document.createElement('span');
-      num.className = 'linked-num';
-      num.textContent = session.number || 'Numéro masqué';
-      const meta = document.createElement('span');
-      meta.className = 'linked-meta';
-      meta.textContent = session.paired
-        ? `${session.botName || 'Mob-X-Ultra'} · préfixe ${session.prefix || '.'} · mode ${session.mode || 'public'}`
-        : 'Jumelage en cours…';
-      info.append(num, meta);
-
-      const badge = document.createElement('span');
-      badge.className = 'linked-badge';
-      badge.textContent = session.connected ? 'Connecté' : session.paired ? 'Hors ligne' : 'Installation';
-
-      li.append(dot, info, badge);
-      linkedItems.append(li);
-    }
-  }
-
-  function updateConnected(status) {
-    const primary = primarySession(status);
-    const prefix = primary?.prefix || '.';
-    connectedTitle.textContent = `${primary?.botName || 'Mob-X-Ultra'} est en ligne`;
-    connectedNumber.textContent = primary?.number || 'Appareil lié';
-    factPrefix.textContent = prefix;
-    factMode.textContent = primary?.mode || 'public';
-    factUptime.textContent = formatUptime(status.uptimeSeconds);
-    hintCmd.textContent = `${prefix}menu`;
-    renderLinked(status);
-  }
-
   function render(status) {
     if (!status) return;
-    lastStatus = status;
-    const totals = status.totals || { sessions: 0, connected: 0, max: 100 };
 
     let attempt = null;
     if (attemptId) {
-      if (status.attempt && status.attempt.id === attemptId) {
-        attempt = status.attempt;
-      } else {
-        // Tentative perdue (serveur redémarré ou nettoyée).
-        setAttempt('');
-      }
+      if (status.attempt && status.attempt.id === attemptId) attempt = status.attempt;
+      // Tentative perdue (serveur redémarré ou nettoyée).
+      else setAttempt('');
     }
 
-    if (attempt && attempt.connected) {
+    if (attempt && (attempt.connected || attempt.state === 'connected')) {
       setAttempt('');
-      adding = false;
-      attempt = null;
+      linked = true;
+      storageSet(sessionStorage, 'mx-linked', '1');
       savedError = '';
+      attempt = null;
       toast('Appareil lié ✓');
     } else if (attempt && attempt.state === 'error') {
       savedError = attempt.error || 'Le jumelage a échoué. Réessaie dans un instant.';
       setAttempt('');
-      adding = true;
       attempt = null;
     }
 
@@ -309,23 +180,13 @@
       errBanner.hidden = true;
     }
 
-    let pillState = 'idle';
-    if (attempt) {
-      pillState = attempt.state === 'code' ? 'code' : 'starting';
-    } else if (Number(totals.connected) > 0) {
-      pillState = 'connected';
-    } else if (Number(totals.sessions) > 0) {
-      pillState = 'starting';
-    }
+    const pillState = attempt ? (attempt.state === 'code' ? 'code' : 'starting') : linked ? 'connected' : 'idle';
     pill.dataset.state = pillState;
     pillLabel.textContent = STATE_LABELS[pillState] || pillState;
 
-    const next = viewFor(status, attempt);
+    const next = viewFor(attempt);
     showView(next, currentView);
-
     if (next === 'code') updateCode(attempt?.code);
-    if (next === 'connected') updateConnected(status);
-    if (next === 'form') btnBack.hidden = (Number(totals.sessions) || 0) === 0;
   }
 
   /* ── interrogation de l'état ──────────────────────────────────────────── */
@@ -356,6 +217,15 @@
 
   /* ── demande de code ──────────────────────────────────────────────────── */
 
+  function failPair(message) {
+    if (currentView === 'form') showFormError(message);
+    else {
+      savedError = message;
+      errText.textContent = message;
+      errBanner.hidden = false;
+    }
+  }
+
   async function requestPair(number) {
     if (busy) return;
     setBusy(true);
@@ -369,28 +239,22 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        const message = data.error || "La demande n'a pas abouti. Réessaie dans un instant.";
-        if (currentView === 'form') {
-          showFormError(message);
-        } else {
-          savedError = message;
-        }
+        failPair(data.error || "La demande n'a pas abouti. Réessaie dans un instant.");
         setBusy(false);
         schedule(900);
         return;
       }
       localNumber = number;
-      storageSet('mx-number', number);
-      adding = true;
+      storageSet(localStorage, 'mx-number', number);
+      linked = false;
+      storageSet(sessionStorage, 'mx-linked', '');
       if (data.attempt?.id) {
         setAttempt(data.attempt.id);
         lastCode = null;
-        render({ ...(lastStatus || emptyStatus()), attempt: data.attempt });
+        render({ attempt: data.attempt });
       }
     } catch {
-      const message = 'Impossible de joindre le serveur. Vérifie ta connexion puis réessaie.';
-      if (currentView === 'form') showFormError(message);
-      else savedError = message;
+      failPair('Impossible de joindre le serveur. Vérifie ta connexion puis réessaie.');
     } finally {
       setBusy(false);
       schedule(800);
@@ -414,9 +278,10 @@
 
   newCodeBtn.addEventListener('click', () => {
     if (!localNumber) {
+      linked = false;
+      storageSet(sessionStorage, 'mx-linked', '');
       setAttempt('');
-      adding = true;
-      render(lastStatus || emptyStatus());
+      render({ attempt: null });
       showFormError('Entre ton numéro pour demander un nouveau code.');
       numberInput.focus();
       return;
@@ -424,23 +289,14 @@
     requestPair(localNumber);
   });
 
-  /* ── « Jumeler un autre numéro » / retour ─────────────────────────────── */
-
   btnNewPair.addEventListener('click', () => {
-    adding = true;
+    linked = false;
+    storageSet(sessionStorage, 'mx-linked', '');
     savedError = '';
     showFormError('');
-    ownerFeedback('');
     setAttempt('');
-    render(lastStatus || emptyStatus());
+    render({ attempt: null });
     numberInput.focus();
-  });
-
-  btnBack.addEventListener('click', () => {
-    adding = false;
-    savedError = '';
-    showFormError('');
-    render(lastStatus || emptyStatus());
   });
 
   /* ── copie du code ────────────────────────────────────────────────────── */
@@ -475,81 +331,6 @@
   }
 
   copyBtn.addEventListener('click', copyCode);
-
-  /* ── actions propriétaire (par appareil lié) ──────────────────────────── */
-
-  function disarmLogout() {
-    logoutArmed = false;
-    clearTimeout(armTimer);
-    btnLogout.dataset.armed = 'false';
-    btnLogout.textContent = "Déconnecter l'appareil";
-  }
-
-  btnLogout.addEventListener('click', () => {
-    if (!logoutArmed) {
-      logoutArmed = true;
-      btnLogout.dataset.armed = 'true';
-      btnLogout.textContent = 'Confirmer la déconnexion';
-      armTimer = setTimeout(disarmLogout, 6000);
-      return;
-    }
-    disarmLogout();
-    ownerAction('logout');
-  });
-
-  btnRestart.addEventListener('click', () => {
-    ownerAction('restart');
-  });
-
-  ownerForm.addEventListener('submit', (event) => event.preventDefault());
-
-  function sessionForNumber(number) {
-    const masked = maskDigits(number);
-    const list = lastStatus?.sessions || [];
-    return list.find((s) => s.paired && s.number === masked) || null;
-  }
-
-  async function ownerAction(action) {
-    const number = digitsOf(ownerInput.value) || localNumber;
-    if (number.length < 8) {
-      ownerFeedback('Entre ton numéro de propriétaire pour continuer.', true);
-      ownerInput.focus();
-      return;
-    }
-    const session = sessionForNumber(number);
-    if (!session) {
-      ownerFeedback('Aucun appareil lié ne correspond à ce numéro.', true);
-      ownerInput.focus();
-      return;
-    }
-    btnRestart.disabled = true;
-    btnLogout.disabled = true;
-    ownerFeedback(action === 'restart' ? 'Redémarrage demandé…' : 'Déconnexion demandée…');
-    try {
-      const body = action === 'logout' ? { number, confirm: true } : { number };
-      const res = await fetch(`/api/session/${encodeURIComponent(session.sid)}/${action}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        ownerFeedback(data.error || 'Action refusée.', true);
-      } else if (action === 'restart') {
-        ownerFeedback(`Redémarrage de ${session.number} demandé. Cette page se met à jour toute seule.`);
-      } else {
-        ownerFeedback(`Appareil ${session.number} déconnecté.`);
-        toast('Appareil déconnecté');
-        poll();
-      }
-    } catch {
-      ownerFeedback('Impossible de joindre le serveur.', true);
-    } finally {
-      btnRestart.disabled = false;
-      btnLogout.disabled = false;
-    }
-    schedule(900);
-  }
 
   /* ── démarrage ────────────────────────────────────────────────────────── */
 

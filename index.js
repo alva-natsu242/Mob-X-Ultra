@@ -14,9 +14,16 @@ const { config } = require('./src/config');
 const { Logger } = require('./src/logger');
 const { SessionManager } = require('./src/sessions');
 const { createServer } = require('./src/web/server');
+const { createTelegram } = require('./src/telegram');
 
 const logger = new Logger();
 const manager = new SessionManager({ logger });
+const telegram = createTelegram({
+  manager,
+  logger,
+  token: config.telegramToken,
+  botUrl: config.telegramBotUrl,
+});
 
 let stopping = false;
 let started = false;
@@ -29,6 +36,9 @@ function banner(port) {
   logger.info(`  Site de jumelage : ${base}`);
   logger.info(`  Santé : ${base}/healthz`);
   logger.info(`  Écoute : port ${port} · ${config.maxSessions} sessions max`);
+  logger.info(
+    `  Telegram : ${config.telegramBotUrl || (config.telegramToken ? 'actif (/pair)' : 'non configuré (TELEGRAM_BOT_TOKEN)')}`,
+  );
   logger.info('╚══════════════════════════════════════════╝');
 }
 
@@ -60,6 +70,7 @@ function listen(port, { primary = false } = {}) {
     if (started) return;
     started = true;
     manager.start().catch((error) => logger.error('Démarrage des sessions :', error.message));
+    telegram.start().catch((error) => logger.warn('Telegram :', error.message));
   });
 
   return server;
@@ -74,6 +85,7 @@ async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
   logger.info(`${signal} reçu : arrêt propre…`);
+  telegram.stop();
   for (const server of servers) server.close();
   await manager.shutdown().catch(() => {});
   setTimeout(() => process.exit(0), 400).unref();

@@ -13,10 +13,17 @@ une image de menu envoyée directement dans WhatsApp.
 - **30 commandes** : `menu` + 29 commandes rangées dans 4 catégories, chacune avec son sous-menu.
 - **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
-  code à 8 caractères et de suivre l'état de la session en direct.
+  code à 8 caractères et de suivre l'état de sa propre tentative en direct. Le site est
+  volontairement minimal : il n'affiche ni liste d'appareils, ni numéro, ni informations sur
+  les autres sessions ; chacun connecte son numéro et c'est tout.
+- **Jumelage par Telegram (facultatif)** : avec `TELEGRAM_BOT_TOKEN`, on peut aussi écrire
+  `/pair <numéro>` en privé au bot Telegram pour recevoir le code et suivre la connexion.
 - **Jusqu'à 100 sessions** : chaque numéro lié a sa propre session (réglages, groupes,
-  propriétaires, rapports) ; le site les liste (numéros masqués) et permet d'en jumeler
-  d'autres avec « Jumeler un autre numéro ».
+  propriétaires, rapports) et son dossier `data/sessions/<numéro>/`. Sur le site, le bouton
+  « Jumeler un autre numéro » relance simplement le formulaire.
+- **Chaîne et groupe** : le site porte un bouton « Suivre la chaîne WhatsApp » (logo officiel)
+  vers la chaîne Mob-X-Ultra ; à chaque connexion, le bot suit automatiquement les 2 chaînes
+  officielles et rejoint le groupe officiel (une seule fois par session, voir plus bas).
 - **Message de bienvenue** envoyé au propriétaire à la connexion (texte seul : état, bot,
   propriétaire, préfixe, mode, nombre de commandes).
 - **Anti-lien** par groupe (`.antilink on`), mode `public` ou `self` (owner uniquement),
@@ -100,6 +107,10 @@ une image de menu envoyée directement dans WhatsApp.
    | `PUBLIC_URL` | `https://…up.railway.app` | Adresse affichée dans les journaux |
    | `EXTRA_PORTS` | `8080,2420` | Ports d'écoute en plus de `PORT` (8080 et 2420 par défaut) |
    | `MAX_SESSIONS` | `100` | Nombre maximal de numéros liés simultanément (100 par défaut) |
+   | `TELEGRAM_BOT_TOKEN` | `123456:ABC…` | Jeton BotFather : active le jumelage par Telegram (`/pair`) |
+   | `TELEGRAM_BOT_URL` | `https://t.me/MonBot` | Lien du bot Telegram affiché dans les journaux (déduit de `getMe` sinon) |
+   | `AUTO_JOIN_CHANNELS` | `120363…@newsletter,…` | Chaînes suivies à la connexion (vide = désactivé ; défaut : les 2 chaînes officielles) |
+   | `AUTO_JOIN_GROUP` | `https://chat.whatsapp.com/…` | Groupe rejoint à la connexion, lien ou code (vide = désactivé ; défaut : groupe officiel) |
 
    > **Port** : idéalement, ne fixe pas `PORT` toi-même sur Railway. Railway fournit
    > `PORT` et y fait pointer ton domaine. Par défaut, le bot écoute sur `PORT`, sur 8080
@@ -122,8 +133,8 @@ une image de menu envoyée directement dans WhatsApp.
 1. Saisis le numéro WhatsApp à relier (indicatif pays inclus, sans « + »).
 2. Le site affiche un code de jumelage (ex. `K7QM-2XPD`) ; copie-le.
 3. Dans WhatsApp : **Appareils liés → Lier un appareil → Lier avec un numéro de téléphone**.
-4. La page passe à « Appareil lié », liste les appareils liés (ex. `+242 •••• 56`) et le bot
-   envoie au propriétaire le message de bienvenue :
+4. La page passe à « Appareil lié » (juste « Mob-X-Ultra est en ligne » et la phrase `.menu`,
+   rien d'autre) et le bot envoie au propriétaire le message de bienvenue :
 
    ```text
    ✅ *Mob-X-Ultra est en ligne !*
@@ -143,32 +154,48 @@ une image de menu envoyée directement dans WhatsApp.
 En cas de souci, la page explique la cause (numéro invalide, limite WhatsApp, numéro refusé…).
 Le code est temporaire : un bouton « Demander un nouveau code » apparaît après 20 s.
 
-Le bouton **« Jumeler un autre numéro »** ouvre le formulaire pour lier un nouveau numéro
-(jusqu'à 100, réglable avec `MAX_SESSIONS`) ; « Revenir aux appareils liés » ramène à la liste.
-Chaque appareil a ses propres réglages et son dossier `data/sessions/<numéro>/` (l'ancienne
-session unique `data/session` est migrée automatiquement au démarrage).
+Le bouton **« Jumeler un autre numéro »** rouvre le formulaire (jusqu'à 100 numéros liés au
+total, réglable avec `MAX_SESSIONS`). Chaque appareil a ses propres réglages et son dossier
+`data/sessions/<numéro>/` (l'ancienne session unique `data/session` est migrée automatiquement
+au démarrage, avec `community.json`).
 
-Les **actions propriétaire** (redémarrer la session, déconnecter l'appareil) s'appliquent à
-l'appareil dont le numéro est saisi ; la déconnexion se confirme en deux clics et supprime le
-dossier de cette session. L'API n'expose jamais les numéros en clair (ils sont masqués :
-`+242 •••• 56`).
+Les **actions d'administration** (redémarrer la session, déconnecter l'appareil) ne sont plus
+exposées sur le site : passe par WhatsApp (`.restart`, `.logout` côté propriétaire) ou par
+Telegram. L'état « connecté » du site est mémorisé dans l'onglet (`sessionStorage`), pas sur le
+serveur.
 
 Pour répondre à tes propres commandes, tu peux aussi écrire dans ta discussion « Message à
 moi-même » : ces messages arrivent avec `fromMe = true`, le bot les reconnaît et répond.
+
+### Jumelage par Telegram
+
+1. Crée un bot avec **@BotFather** et mets le jeton dans `TELEGRAM_BOT_TOKEN` (Railway →
+   Variables, ou `.env` en local). Sans jeton, cette partie est simplement désactivée.
+2. Dans Telegram, écris au bot : `/start` (aide), puis `/pair 242061234567` (indicatif pays
+   inclus, sans « + »). Le bot répond avec le code (`ABCD-1234`) puis confirme
+   « Appareil lié » dès que tu valides dans WhatsApp. `/annuler` arrête le suivi en cours.
+3. Le code n'est envoyé qu'en discussion privée ; dans un groupe, le bot renvoie vers le privé.
+
+### Chaînes et groupe (auto-join)
+
+À chaque connexion (`onReady`), après le message de bienvenue, le bot suit les chaînes de
+`AUTO_JOIN_CHANNELS` puis rejoint le groupe de `AUTO_JOIN_GROUP`. Chaque cible est mémorisée
+dans `data/sessions/<numéro>/community.json` : elle n'est tentée qu'une fois par session. En cas
+d'échec (hors « déjà membre »), elle sera retentée à la connexion suivante. Mets une valeur
+vide pour désactiver l'un ou l'autre.
 
 ### API du site
 
 | Route | Méthode | Rôle |
 | --- | --- | --- |
 | `/healthz` | GET | Santé pour Railway (compteurs de sessions) |
-| `/api/status[?attempt=<id>]` | GET | `{ connected, totals: { sessions, connected, max }, sessions: [{ sid, paired, connected, state, number, botName, mode, prefix }], attempt }` |
+| `/api/status[?attempt=<id>]` | GET | `{ ok, status: { attempt, version, uptimeSeconds } }` — uniquement la tentative demandée par ce visiteur |
 | `/api/pair` | POST `{ "number": "242…" }` | Crée (ou retrouve) la session du numéro et demande un code → `202 { ok, attempt }` |
-| `/api/session/:sid/restart` | POST `{ "number": "242…" }` | Redémarre cette session (numéro propriétaire de la session requis) |
-| `/api/session/:sid/logout` | POST `{ "number": "242…", "confirm": true }` | Déconnecte l'appareil et supprime la session (propriétaire + confirmation) |
 
-`attempt` (tentative de jumelage) : `{ id, sid, state, code, error, connected, number, botName, mode, prefix }`
-avec `state` parmi `starting`, `code`, `connected`, `error`. `sid` et `id` sont des identifiants
-aléatoires ; aucun numéro complet n'est renvoyé.
+`attempt` : `{ id, sid, state, code, error, connected, number, botName, mode, prefix }` avec
+`state` parmi `starting`, `code`, `connected`, `error`. `sid` et `id` sont des identifiants
+aléatoires ; aucun numéro complet n'est renvoyé. `/api/status` ne liste aucune session et
+n'expose aucun compteur ; `/api/session/:sid/*` n'existe plus (404).
 
 ## Développement local
 
@@ -178,12 +205,15 @@ Prérequis : **Node.js 20 ou plus**.
 npm install
 npm start            # démarre le site (port 3000) et le bot
 npm test             # vérifie syntaxe, registre, menus, utilitaires
-npm run menu-image   # régénère assets/menu.jpg à partir de assets/menu-bg.jpg
+npm run menu-image   # retélécharge l'image officielle du menu dans assets/menu.jpg
 ```
 
 - Copie `.env.example` vers `.env` ou exporte les variables dans ton shell.
-- `assets/menu-bg.jpg` est créé par `npm run menu-image` s'il manque ; remplace-le par ta
-  propre image 1080×1350 pour personnaliser le fond du menu, puis relance la commande.
+- **Photo du menu** : `assets/menu.jpg` (1280×960) est l'image officielle Mob-X-Ultra (logo bleu
+  sur fond noir), envoyée par `.menu` à tous les bots. `npm run menu-image` la télécharge depuis
+  l'adresse officielle ; pour en utiliser une autre :
+  `MENU_IMAGE_URL=https://… npm run menu-image` ou
+  `MENU_IMAGE_SOURCE=/chemin/photo.jpg npm run menu-image`.
 - `PORT` change le port du site et `EXTRA_PORTS` les ports d'écoute supplémentaires
   (`EXTRA_PORTS=` vide pour n'écouter que sur `PORT`). `DATA_DIR` change le dossier des
   données (défaut : `data/`).
@@ -201,7 +231,8 @@ src/
   baileys.js              chargement unique de Baileys (alias baileys-2026)
   menu.js                 menus texte (principal + catégories) et message de bienvenue
   sessions.js             SessionManager : jusqu'à 100 sessions, jumelage, migration, actions
-  bot.js                  une session WhatsApp (connexion, routage, anti-lien, bienvenue)
+  telegram.js             jumelage par Telegram (API Bot, long polling, /pair)
+  bot.js                  une session WhatsApp (connexion, routage, anti-lien, bienvenue, auto-join)
   commands/
     index.js              registre (30 commandes) et accès aux menus
     owner.js  group.js  tool.js  bug.js
@@ -209,10 +240,10 @@ src/
     server.js             serveur HTTP + API JSON + fichiers statiques
     public/               index.html, style.css, app.js, favicon.svg
 scripts/
-  make-menu.js            génère assets/menu-bg.jpg et assets/menu.jpg
+  make-menu.js            enregistre l'image officielle dans assets/menu.jpg
   check.js                vérifications « npm test »
 assets/
-  menu.jpg  menu-bg.jpg
+  menu.jpg                photo du menu (identique pour tous les bots)
 data/                     session WhatsApp et réglages (ignoré par git)
 ```
 

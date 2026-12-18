@@ -3,16 +3,16 @@
 /*
  * Mob-X-Ultra — serveur HTTP.
  *
- * Sert le site de jumelage (src/web/public) et l'API JSON qui pilote le
- * gestionnaire de sessions (jusqu'à 100 numéros liés) :
+ * Sert le site de jumelage (src/web/public) et l'API JSON minimale :
  *
- *   GET  /healthz                          état pour Railway
- *   GET  /api/status[?attempt=<id>]        état public : sessions liées (masquées) + tentative en cours
+ *   GET  /healthz                          état pour Railway (compteurs)
+ *   GET  /api/status[?attempt=<id>]        état de LA tentative de jumelage du visiteur
  *   POST /api/pair            { number }   demande un code pour ce numéro (crée une session)
- *   POST /api/session/:sid/restart { number }          redémarre une session (propriétaire)
- *   POST /api/session/:sid/logout  { number, confirm } déconnecte l'appareil (propriétaire)
  *
- * Aucun numéro n'est renvoyé en clair : tout est masqué (+242 •••• 56).
+ * Le site est public : /api/status n'expose ni la liste des appareils liés,
+ * ni le nombre de sessions, ni aucun numéro. Les actions d'administration
+ * (redémarrage, déconnexion) passent par WhatsApp (.restart, .logout) ou
+ * Telegram, jamais par le site.
  */
 
 const http = require('http');
@@ -166,8 +166,19 @@ function createServer({ manager, logger }) {
     const pathname = url.pathname;
 
     if (pathname === '/api/status' && (req.method === 'GET' || req.method === 'HEAD')) {
+      // Vue publique minimale : uniquement la tentative de jumelage demandée
+      // par CE visiteur. Aucune liste d'appareils, aucun numéro, rien sur les
+      // autres sessions (le projet est public).
       const attemptId = url.searchParams.get('attempt');
-      return sendJson(res, 200, { ok: true, status: manager.status(attemptId) });
+      const view = attemptId ? manager.status(attemptId).attempt : null;
+      return sendJson(res, 200, {
+        ok: true,
+        status: {
+          attempt: view,
+          version: config.version,
+          uptimeSeconds: Math.floor(process.uptime()),
+        },
+      });
     }
 
     if (req.method !== 'POST') {
@@ -187,21 +198,6 @@ function createServer({ manager, logger }) {
         return sendJson(res, 202, { ok: true, attempt: manager.attemptView(attempt) });
       } catch (error) {
         logger.warn('API /api/pair :', error.message);
-        return sendJson(res, error.status || 500, { ok: false, error: error.message });
-      }
-    }
-
-    const actionMatch = pathname.match(/^\/api\/session\/([a-f0-9]{4,16})\/(restart|logout)$/);
-    if (actionMatch) {
-      const [, sid, action] = actionMatch;
-      if (action === 'logout' && body.confirm !== true) {
-        return sendJson(res, 400, { ok: false, error: 'Confirmation requise pour déconnecter l\'appareil.' });
-      }
-      try {
-        const result = await manager.ownerAction(sid, body.number, action);
-        return sendJson(res, 202, { ok: true, result });
-      } catch (error) {
-        logger.warn(`API /api/session/${sid}/${action} :`, error.message);
         return sendJson(res, error.status || 500, { ok: false, error: error.message });
       }
     }

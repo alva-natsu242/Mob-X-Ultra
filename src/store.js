@@ -63,6 +63,13 @@ class Store {
     if (!Array.isArray(this.owners.data.numbers)) this.owners.data.numbers = [];
     this.reports = new JsonFile(path.join(dataDir, 'reports.json'), { items: [] });
     if (!Array.isArray(this.reports.data.items)) this.reports.data.items = [];
+
+    // Chaînes suivies et groupe rejoint automatiquement (community.json).
+    this.community = new JsonFile(path.join(dataDir, 'community.json'), { channels: {}, group: '' });
+    if (!this.community.data.channels || typeof this.community.data.channels !== 'object' || Array.isArray(this.community.data.channels)) {
+      this.community.data.channels = {};
+    }
+    if (typeof this.community.data.group !== 'string') this.community.data.group = '';
   }
 
   /* ── réglages ─────────────────────────────── */
@@ -132,6 +139,25 @@ class Store {
       this.reports.data.items.splice(0, this.reports.data.items.length - 100);
     }
     this.reports.save();
+  }
+
+  /* ── communauté (chaînes suivies + groupe rejoint) ── */
+  channelJoined(jid) {
+    return this.community.data.channels[jid] === true;
+  }
+
+  markChannelJoined(jid) {
+    this.community.data.channels[jid] = true;
+    this.community.save();
+  }
+
+  groupJoined(code) {
+    return this.community.data.group === code;
+  }
+
+  markGroupJoined(code) {
+    this.community.data.group = code;
+    this.community.save();
   }
 }
 

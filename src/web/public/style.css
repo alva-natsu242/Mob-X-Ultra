@@ -107,13 +107,6 @@ code {
   letter-spacing: -0.015em;
 }
 
-.topbar-meta {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--creme-70);
-  white-space: nowrap;
-}
-
 /* ── Grille principale ─────────────────────────────────────────────────── */
 
 .layout {
@@ -442,22 +435,6 @@ summary:focus-visible {
   border-color: rgba(244, 235, 215, 0.34);
 }
 
-.btn-danger {
-  background: transparent;
-  border-color: rgba(239, 106, 69, 0.5);
-  color: #ffb9a4;
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: rgba(239, 106, 69, 0.14);
-}
-
-.btn-danger[data-armed="true"] {
-  background: var(--braise);
-  border-color: transparent;
-  color: #230b04;
-}
-
 .btn-small {
   min-height: 42px;
   padding: 0 16px;
@@ -479,8 +456,33 @@ summary:focus-visible {
   background: rgba(244, 235, 215, 0.06);
 }
 
-.btn-pair-more {
-  margin: 0 0 18px;
+/* Bouton « Suivre la chaîne WhatsApp » (vert officiel #25D366). */
+.btn-channel {
+  width: auto;
+  min-height: 54px;
+  padding: 0 26px 0 20px;
+  gap: 12px;
+  border-radius: 999px;
+  background: #25d366;
+  color: #052e1c;
+  font-weight: 700;
+  font-size: 1.02rem;
+  box-shadow: 0 16px 34px -18px rgba(37, 211, 102, 0.7);
+}
+
+.btn-channel:hover {
+  background: #1fc15c;
+}
+
+.btn-channel:active {
+  background: #19ad52;
+}
+
+.wa-logo {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: #fff;
 }
 
 /* ── Vue « préparation » ───────────────────────────────────────────────── */
@@ -649,251 +651,11 @@ summary:focus-visible {
   line-height: 1.15;
 }
 
-.linked-sub {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 0.9rem;
-  color: var(--creme-50);
-}
-
-.live-facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0 0 20px;
-  padding: 16px 0;
-  border-top: 1px solid var(--trait);
-  border-bottom: 1px solid var(--trait);
-}
-
-.live-facts > div {
-  display: flex;
-  flex-direction: column;
-  padding: 0 14px;
-  border-left: 1px solid var(--trait);
-  min-width: 0;
-}
-
-.live-facts > div:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
-.live-facts dt {
-  margin: 0 0 4px;
-  font-size: 0.8rem;
-  line-height: 1.35;
-  color: var(--creme-50);
-}
-
-.live-facts dd {
-  margin: auto 0 0;
-  font-family: var(--display);
-  font-weight: 700;
-  font-size: 1.12rem;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
 .hint-line {
   margin: 0 0 18px;
   font-size: 0.95rem;
   line-height: 1.6;
   color: var(--creme-70);
-}
-
-/* ── Liste des appareils liés ──────────────────────────────────────────── */
-
-.linked-list {
-  margin: 0 0 18px;
-  padding: 14px 16px 6px;
-  border: 1px solid var(--trait);
-  border-radius: 14px;
-  background: rgba(6, 22, 29, 0.45);
-}
-
-.linked-list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0 0 6px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--creme-70);
-}
-
-.linked-count {
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  color: var(--soleil);
-}
-
-.linked-items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.linked-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 0;
-  border-top: 1px solid var(--trait);
-}
-
-.linked-item:first-child {
-  border-top: 0;
-}
-
-.linked-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--creme-50);
-}
-
-.linked-item[data-state="connected"] .linked-dot {
-  background: var(--menthe);
-  box-shadow: 0 0 0 4px rgba(126, 224, 210, 0.16);
-}
-
-.linked-item[data-state="draft"] .linked-dot {
-  background: var(--soleil);
-  animation: blink 1s ease-in-out infinite;
-}
-
-.linked-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.linked-num {
-  font-family: var(--mono);
-  font-size: 0.95rem;
-  color: var(--creme);
-}
-
-.linked-meta {
-  font-size: 0.8rem;
-  line-height: 1.4;
-  color: var(--creme-50);
-  overflow-wrap: anywhere;
-}
-
-.linked-badge {
-  flex: none;
-  padding: 4px 10px;
-  border: 1px solid var(--trait);
-  border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--creme-50);
-}
-
-.linked-item[data-state="connected"] .linked-badge {
-  background: var(--menthe);
-  border-color: transparent;
-  color: #04222a;
-}
-
-.linked-item[data-state="draft"] .linked-badge {
-  color: var(--soleil);
-  border-color: rgba(255, 178, 62, 0.4);
-}
-
-.owner-box {
-  border: 1px solid var(--trait);
-  border-radius: 14px;
-  background: rgba(6, 22, 29, 0.45);
-  padding: 0 16px;
-}
-
-.owner-box summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 0;
-  list-style: none;
-  cursor: pointer;
-  font-size: 0.93rem;
-  font-weight: 600;
-  color: var(--creme-70);
-  border-radius: 10px;
-}
-
-.owner-box summary::-webkit-details-marker {
-  display: none;
-}
-
-.owner-box summary::after {
-  content: "+";
-  font-family: var(--mono);
-  font-size: 1.1rem;
-  color: var(--soleil);
-}
-
-.owner-box[open] summary::after {
-  content: "–";
-}
-
-.owner-box[open] summary {
-  margin-bottom: 14px;
-  border-bottom: 1px solid var(--trait);
-  border-radius: 10px 10px 0 0;
-}
-
-.owner-box form {
-  padding-bottom: 16px;
-}
-
-.text-input {
-  width: 100%;
-  padding: 13px 14px;
-  border: 1.5px solid var(--trait);
-  border-radius: 12px;
-  background: #06161d;
-  color: var(--creme);
-  font-family: var(--display);
-  font-weight: 600;
-  font-size: 1.1rem;
-  letter-spacing: 0.02em;
-  font-variant-numeric: tabular-nums;
-  outline: none;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.text-input::placeholder {
-  color: rgba(244, 235, 215, 0.28);
-}
-
-.text-input:focus {
-  border-color: var(--soleil);
-  box-shadow: 0 0 0 4px rgba(255, 178, 62, 0.16);
-}
-
-.owner-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.owner-feedback {
-  min-height: 1.3em;
-  margin-top: 12px;
-}
-
-.owner-feedback.is-error {
-  color: #ffc7b5;
 }
 
 /* ── Pied de page ──────────────────────────────────────────────────────── */
@@ -1024,10 +786,6 @@ summary:focus-visible {
     padding: 18px 20px 4px;
   }
 
-  .topbar-meta {
-    font-size: 0.82rem;
-  }
-
   .brand-word {
     font-size: 1.1rem;
   }
@@ -1065,14 +823,6 @@ summary:focus-visible {
 
   .steps li {
     padding-left: 40px;
-  }
-
-  .live-facts > div {
-    padding: 0 10px;
-  }
-
-  .live-facts dd {
-    font-size: 1rem;
   }
 
   .footer {

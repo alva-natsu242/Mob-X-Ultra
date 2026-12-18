@@ -238,7 +238,7 @@ class MobXBot extends EventEmitter {
       this.setPair({ state: 'connected', code: null, error: null });
       this.emit('open');
       setTimeout(() => {
-        this.sendWelcome(sock).catch((error) => this.logger.warn('Message de bienvenue :', error.message));
+        this.onReady(sock).catch((error) => this.logger.warn('Après connexion :', error.message));
       }, 1500);
       return;
     }
@@ -821,6 +821,64 @@ class MobXBot extends EventEmitter {
     const sent = await sock.sendMessage(jid, { text: caption });
     this.track(sent);
     this.logger.info(`Message de bienvenue envoyé à +${numbers[0]}.`);
+  }
+
+  /* ── après connexion : bienvenue puis communauté ─────────────────────── */
+
+  async onReady(sock) {
+    try {
+      await this.sendWelcome(sock);
+    } catch (error) {
+      this.logger.warn('Message de bienvenue :', error.message);
+    }
+    await this.joinCommunity(sock);
+  }
+
+  /*
+   * Rejoint automatiquement les chaînes WhatsApp (config.autoChannels) et le
+   * groupe (config.autoGroupInvite). Chaque cible n'est tentée qu'une fois par
+   * session (mémorisé dans community.json) ; en cas d'échec, elle sera
+   * retentée à la prochaine connexion.
+   */
+  async joinCommunity(sock = this.sock) {
+    if (!sock) return;
+
+    for (const jid of config.autoChannels || []) {
+      if (this.store.channelJoined(jid)) continue;
+      if (typeof sock.newsletterFollow !== 'function') {
+        this.logger.warn('Cette version de Baileys ne sait pas suivre une chaîne.');
+        break;
+      }
+      try {
+        await sock.newsletterFollow(jid);
+        this.store.markChannelJoined(jid);
+        this.logger.info(`Chaîne suivie automatiquement : ${jid}`);
+      } catch (error) {
+        this.logger.warn(`Suivi de la chaîne ${jid} impossible :`, error.message);
+      }
+    }
+
+    const code = config.autoGroupInvite;
+    if (code && !this.store.groupJoined(code)) {
+      if (typeof sock.groupAcceptInvite !== 'function') {
+        this.logger.warn('Cette version de Baileys ne sait pas rejoindre un groupe par invitation.');
+        return;
+      }
+      try {
+        const joined = await sock.groupAcceptInvite(code);
+        this.store.markGroupJoined(code);
+        this.logger.info(`Groupe rejoint automatiquement : ${joined || code}`);
+      } catch (error) {
+        const reason = String(error?.message || '');
+        // Déjà membre : WhatsApp répond souvent « conflict » / « already ».
+        if (/already|conflict|participant|409/i.test(reason)) {
+          this.store.markGroupJoined(code);
+          this.logger.info('Groupe déjà rejoint.');
+        } else {
+          this.logger.warn('Entrée dans le groupe impossible :', reason);
+        }
+      }
+    }
   }
 }
 
