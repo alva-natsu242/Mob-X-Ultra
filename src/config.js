@@ -38,6 +38,10 @@ const config = {
     .filter((value) => Number.isInteger(value) && value > 0 && value < 65536),
   host: '0.0.0.0',
   dataDir: process.env.DATA_DIR || path.join(ROOT, 'data'),
+  // Un sous-dossier par session jumelée : data/sessions/<numéro>/.
+  sessionsDir: path.join(process.env.DATA_DIR || path.join(ROOT, 'data'), 'sessions'),
+  // Nombre maximal de sessions WhatsApp simultanées (100).
+  maxSessions: Math.max(1, Number(process.env.MAX_SESSIONS) || 100),
   assetsDir: path.join(ROOT, 'assets'),
   envOwners: parseOwners(process.env.OWNER_NUMBER),
   // Numéro jumelé automatiquement au démarrage si présent (facultatif).

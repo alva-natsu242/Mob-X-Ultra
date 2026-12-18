@@ -157,49 +157,6 @@ code {
   }
 }
 
-.intro-text {
-  margin: 0 0 26px;
-  max-width: 47ch;
-  font-size: 1.06rem;
-  line-height: 1.68;
-  color: var(--creme-70);
-}
-
-.chips {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 0 0 22px;
-  padding: 0;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 15px 8px 12px;
-  border: 1px solid var(--trait);
-  border-radius: 999px;
-  background: rgba(12, 42, 52, 0.62);
-  font-family: var(--display);
-  font-weight: 600;
-  font-size: 0.9rem;
-  letter-spacing: 0.02em;
-  color: var(--creme);
-}
-
-.chip-emoji {
-  font-size: 0.98rem;
-  line-height: 1;
-}
-
-.intro-note {
-  margin: 0;
-  font-size: 0.96rem;
-  color: var(--creme-70);
-}
-
 /* ── Console de jumelage ───────────────────────────────────────────────── */
 
 .console {
@@ -508,6 +465,24 @@ summary:focus-visible {
   font-size: 0.9rem;
 }
 
+.btn-quiet {
+  width: 100%;
+  margin-top: 12px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--creme-70);
+  font-size: 0.92rem;
+}
+
+.btn-quiet:hover:not(:disabled) {
+  color: var(--creme);
+  background: rgba(244, 235, 215, 0.06);
+}
+
+.btn-pair-more {
+  margin: 0 0 18px;
+}
+
 /* ── Vue « préparation » ───────────────────────────────────────────────── */
 
 .loader {
@@ -727,6 +702,113 @@ summary:focus-visible {
   color: var(--creme-70);
 }
 
+/* ── Liste des appareils liés ──────────────────────────────────────────── */
+
+.linked-list {
+  margin: 0 0 18px;
+  padding: 14px 16px 6px;
+  border: 1px solid var(--trait);
+  border-radius: 14px;
+  background: rgba(6, 22, 29, 0.45);
+}
+
+.linked-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--creme-70);
+}
+
+.linked-count {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--soleil);
+}
+
+.linked-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.linked-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--trait);
+}
+
+.linked-item:first-child {
+  border-top: 0;
+}
+
+.linked-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--creme-50);
+}
+
+.linked-item[data-state="connected"] .linked-dot {
+  background: var(--menthe);
+  box-shadow: 0 0 0 4px rgba(126, 224, 210, 0.16);
+}
+
+.linked-item[data-state="draft"] .linked-dot {
+  background: var(--soleil);
+  animation: blink 1s ease-in-out infinite;
+}
+
+.linked-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.linked-num {
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  color: var(--creme);
+}
+
+.linked-meta {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--creme-50);
+  overflow-wrap: anywhere;
+}
+
+.linked-badge {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--trait);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--creme-50);
+}
+
+.linked-item[data-state="connected"] .linked-badge {
+  background: var(--menthe);
+  border-color: transparent;
+  color: #04222a;
+}
+
+.linked-item[data-state="draft"] .linked-badge {
+  color: var(--soleil);
+  border-color: rgba(255, 178, 62, 0.4);
+}
+
 .owner-box {
   border: 1px solid var(--trait);
   border-radius: 14px;
@@ -935,9 +1017,6 @@ summary:focus-visible {
     font-size: clamp(2.7rem, 9.2vw, 4.4rem);
   }
 
-  .intro-text {
-    max-width: 60ch;
-  }
 }
 
 @media (max-width: 600px) {
@@ -966,15 +1045,6 @@ summary:focus-visible {
   .intro h1 {
     margin-bottom: 18px;
     font-size: clamp(2.45rem, 8.6vw, 4.4rem);
-  }
-
-  .intro-text {
-    font-size: 1rem;
-    margin-bottom: 18px;
-  }
-
-  .chips {
-    margin-bottom: 16px;
   }
 
   .console-body {

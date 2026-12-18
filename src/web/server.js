@@ -3,21 +3,23 @@
 /*
  * Mob-X-Ultra — serveur HTTP.
  *
- * Sert le site de jumelage (src/web/public) et une petite API JSON qui pilote
- * la session WhatsApp du bot :
- *   GET  /healthz        état pour Railway
- *   GET  /api/status     état public (sans données sensibles)
- *   GET  /api/session    état + session enregistrée
- *   POST /api/pair       { number }          demande un code de jumelage
- *   POST /api/restart    { number }          redémarre la session (propriétaire)
- *   POST /api/logout     { number }          déconnecte l'appareil (propriétaire)
+ * Sert le site de jumelage (src/web/public) et l'API JSON qui pilote le
+ * gestionnaire de sessions (jusqu'à 100 numéros liés) :
+ *
+ *   GET  /healthz                          état pour Railway
+ *   GET  /api/status[?attempt=<id>]        état public : sessions liées (masquées) + tentative en cours
+ *   POST /api/pair            { number }   demande un code pour ce numéro (crée une session)
+ *   POST /api/session/:sid/restart { number }          redémarre une session (propriétaire)
+ *   POST /api/session/:sid/logout  { number, confirm } déconnecte l'appareil (propriétaire)
+ *
+ * Aucun numéro n'est renvoyé en clair : tout est masqué (+242 •••• 56).
  */
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { config } = require('../config');
-const { cleanNumber } = require('../utils');
+const { maskNumber } = require('../sessions');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -52,40 +54,6 @@ const SECURITY_HEADERS = {
     "frame-ancestors 'none'",
   ].join('; '),
 };
-
-function maskNumber(raw) {
-  const digits = cleanNumber(raw);
-  if (!digits) return null;
-  if (digits.length <= 4) return `+${digits}`;
-  return `+${digits.slice(0, 3)} •••• ${digits.slice(-2)}`;
-}
-
-function publicStatus(bot) {
-  const s = bot.status();
-  return {
-    state: s.state,
-    code: s.code || null,
-    error: s.error || null,
-    connected: Boolean(s.connected),
-    botName: s.botName,
-    mode: s.mode,
-    prefix: s.prefix,
-    version: s.version,
-    uptimeSeconds: s.uptimeSeconds,
-    number: maskNumber(s.number),
-    botNumber: maskNumber(s.botNumber),
-  };
-}
-
-function sessionInfo(bot) {
-  const creds = typeof bot.credsInfo === 'function' ? bot.credsInfo() : { registered: false };
-  return {
-    ...publicStatus(bot),
-    paired: Boolean(creds.registered),
-    dev: config.dev,
-    country: config.country,
-  };
-}
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -164,7 +132,7 @@ function serveStatic(req, res, pathname) {
   const headers = {
     'Content-Type': type,
     'Content-Length': stat.size,
-    'Cache-Control': isHtml ? 'no-cache' : ext === '.css' || ext === '.js' ? 'public, max-age=300' : 'public, max-age=3600',
+    'Cache-Control': isHtml ? 'no-cache' : ext === '.css' || ext === '.js' ? 'no-cache' : 'public, max-age=3600',
   };
   res.writeHead(200, headers);
   if (req.method === 'HEAD') {
@@ -179,20 +147,27 @@ function serveStatic(req, res, pathname) {
   return true;
 }
 
-function createServer({ bot, logger }) {
-  async function isOwnerRequest(body) {
-    const number = cleanNumber(body?.number);
-    if (!number) return false;
-    return bot.ownerNumbers().includes(number);
+function createServer({ manager, logger }) {
+  function health() {
+    const t = manager.totals();
+    const state = t.connected > 0 ? 'connected' : t.sessions > 0 ? 'starting' : 'idle';
+    return {
+      ok: true,
+      service: 'mob-x-ultra',
+      version: config.version,
+      connected: t.connected > 0,
+      state,
+      sessions: t,
+      uptimeSeconds: Math.floor(process.uptime()),
+    };
   }
 
-  async function handleApi(req, res, pathname) {
-    if (pathname === '/api/status' && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, status: publicStatus(bot) });
-    }
+  async function handleApi(req, res, url) {
+    const pathname = url.pathname;
 
-    if (pathname === '/api/session' && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, session: sessionInfo(bot) });
+    if (pathname === '/api/status' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const attemptId = url.searchParams.get('attempt');
+      return sendJson(res, 200, { ok: true, status: manager.status(attemptId) });
     }
 
     if (req.method !== 'POST') {
@@ -207,41 +182,28 @@ function createServer({ bot, logger }) {
     }
 
     if (pathname === '/api/pair') {
-      const number = cleanNumber(body.number);
-      if (number.length < 8 || number.length > 15) {
-        return sendJson(res, 400, {
-          ok: false,
-          error: 'Numéro invalide : 8 à 15 chiffres, indicatif pays inclus (ex. 242 06 123 4567).',
-        });
-      }
       try {
-        const pair = await bot.requestPairing(number);
-        return sendJson(res, 202, { ok: true, status: publicStatus(bot), pair });
+        const attempt = await manager.requestPairing(body.number);
+        return sendJson(res, 202, { ok: true, attempt: manager.attemptView(attempt) });
       } catch (error) {
         logger.warn('API /api/pair :', error.message);
         return sendJson(res, error.status || 500, { ok: false, error: error.message });
       }
     }
 
-    if (pathname === '/api/restart') {
-      if (!(await isOwnerRequest(body))) {
-        return sendJson(res, 403, { ok: false, error: 'Action réservée au propriétaire du bot.' });
-      }
-      logger.info('API : redémarrage de la session demandé.');
-      bot.restart('site de jumelage').catch((error) => logger.error('API restart :', error.message));
-      return sendJson(res, 202, { ok: true, status: publicStatus(bot) });
-    }
-
-    if (pathname === '/api/logout') {
-      if (!(await isOwnerRequest(body))) {
-        return sendJson(res, 403, { ok: false, error: 'Action réservée au propriétaire du bot.' });
-      }
-      if (body.confirm !== true) {
+    const actionMatch = pathname.match(/^\/api\/session\/([a-f0-9]{4,16})\/(restart|logout)$/);
+    if (actionMatch) {
+      const [, sid, action] = actionMatch;
+      if (action === 'logout' && body.confirm !== true) {
         return sendJson(res, 400, { ok: false, error: 'Confirmation requise pour déconnecter l\'appareil.' });
       }
-      logger.info('API : déconnexion de l\'appareil demandée.');
-      bot.logout('site de jumelage').catch((error) => logger.error('API logout :', error.message));
-      return sendJson(res, 202, { ok: true, status: publicStatus(bot) });
+      try {
+        const result = await manager.ownerAction(sid, body.number, action);
+        return sendJson(res, 202, { ok: true, result });
+      } catch (error) {
+        logger.warn(`API /api/session/${sid}/${action} :`, error.message);
+        return sendJson(res, error.status || 500, { ok: false, error: error.message });
+      }
     }
 
     return sendJson(res, 404, { ok: false, error: 'Route inconnue.' });
@@ -250,30 +212,23 @@ function createServer({ bot, logger }) {
   const server = http.createServer(async (req, res) => {
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(key, value);
 
-    let pathname;
+    let url;
     try {
-      pathname = new URL(req.url, 'http://localhost').pathname;
+      url = new URL(req.url, 'http://localhost');
     } catch {
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Requête invalide');
       return;
     }
+    const pathname = url.pathname;
 
     try {
       if (pathname === '/healthz') {
-        const s = publicStatus(bot);
-        return sendJson(res, 200, {
-          ok: true,
-          service: 'mob-x-ultra',
-          version: s.version,
-          connected: s.connected,
-          state: s.state,
-          uptimeSeconds: s.uptimeSeconds,
-        });
+        return sendJson(res, 200, health());
       }
 
       if (pathname.startsWith('/api/')) {
-        return await handleApi(req, res, pathname);
+        return await handleApi(req, res, url);
       }
 
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -284,7 +239,7 @@ function createServer({ bot, logger }) {
 
       if (serveStatic(req, res, pathname)) return;
 
-      // Page inconnue : on renvoie l'accueil (site à une seule page).
+      // Page inconnue sans extension : on renvoie l'accueil (site à une page).
       if (!pathname.includes('.') && serveStatic(req, res, '/index.html')) return;
       sendJson(res, 404, { ok: false, error: 'Introuvable.' });
     } catch (error) {
@@ -297,4 +252,4 @@ function createServer({ bot, logger }) {
   return server;
 }
 
-module.exports = { createServer, publicStatus, maskNumber };
+module.exports = { createServer, maskNumber };

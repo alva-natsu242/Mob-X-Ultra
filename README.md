@@ -1,7 +1,8 @@
 # Mob-X-Ultra
 
 Bot WhatsApp à **30 commandes** réparties en **4 menus** (OWNER, GROUP, TOOL, BUG), avec un
-site de jumelage par code à 8 caractères et une image de menu envoyée directement dans WhatsApp.
+site de jumelage par code à 8 caractères, jusqu'à **100 numéros liés** sur le même serveur, et
+une image de menu envoyée directement dans WhatsApp.
 
 **Dev : Alva Dev 🇨🇬** · Congo • Brazzaville
 
@@ -13,6 +14,11 @@ site de jumelage par code à 8 caractères et une image de menu envoyée directe
 - **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
   code à 8 caractères et de suivre l'état de la session en direct.
+- **Jusqu'à 100 sessions** : chaque numéro lié a sa propre session (réglages, groupes,
+  propriétaires, rapports) ; le site les liste (numéros masqués) et permet d'en jumeler
+  d'autres avec « Jumeler un autre numéro ».
+- **Message de bienvenue** envoyé au propriétaire à la connexion (texte seul : état, bot,
+  propriétaire, préfixe, mode, nombre de commandes).
 - **Anti-lien** par groupe (`.antilink on`), mode `public` ou `self` (owner uniquement),
   préfixe et nom du bot modifiables.
 - **Rapports de bug** enregistrés (`.bugreport`) et transmis au propriétaire.
@@ -93,6 +99,7 @@ site de jumelage par code à 8 caractères et une image de menu envoyée directe
    | `WHATSAPP_NUMBER` | `242060000000` | Jumelage automatique au démarrage (sinon via le site) |
    | `PUBLIC_URL` | `https://…up.railway.app` | Adresse affichée dans les journaux |
    | `EXTRA_PORTS` | `8080,2420` | Ports d'écoute en plus de `PORT` (8080 et 2420 par défaut) |
+   | `MAX_SESSIONS` | `100` | Nombre maximal de numéros liés simultanément (100 par défaut) |
 
    > **Port** : idéalement, ne fixe pas `PORT` toi-même sur Railway. Railway fournit
    > `PORT` et y fait pointer ton domaine. Par défaut, le bot écoute sur `PORT`, sur 8080
@@ -108,32 +115,60 @@ site de jumelage par code à 8 caractères et une image de menu envoyée directe
    bot, puis recopie le code à 8 caractères dans WhatsApp
    (*Appareils liés → Lier un appareil → Lier avec un numéro de téléphone*).
 
-`/healthz` répond `{ "ok": true, "connected": true, … }` quand la session est en ligne.
+`/healthz` répond `{ "ok": true, "connected": true, "sessions": { "sessions": 1, "connected": 1, "max": 100 }, … }`.
 
 ## Jumelage sur le site
 
 1. Saisis le numéro WhatsApp à relier (indicatif pays inclus, sans « + »).
 2. Le site affiche un code de jumelage (ex. `K7QM-2XPD`) ; copie-le.
 3. Dans WhatsApp : **Appareils liés → Lier un appareil → Lier avec un numéro de téléphone**.
-4. La page passe à « Appareil lié » et le bot t'envoie le menu en message de bienvenue.
+4. La page passe à « Appareil lié », liste les appareils liés (ex. `+242 •••• 56`) et le bot
+   envoie au propriétaire le message de bienvenue :
+
+   ```text
+   ✅ *Mob-X-Ultra est en ligne !*
+
+   ╔═════════════════╗
+      ✦  M O B - X - U L T R A  ✦
+   ╚═════════════════╝
+
+   ▸ Bot      : Mob-X-Ultra
+   ▸ Owner    : Alva Dev 🇨🇬 · +242065141056
+   ▸ Préfixe  : .
+   ▸ Mode     : public
+   ▸ Commandes: 30
+   ━━━━━━━━━━━━━━━━━
+   ```
 
 En cas de souci, la page explique la cause (numéro invalide, limite WhatsApp, numéro refusé…).
 Le code est temporaire : un bouton « Demander un nouveau code » apparaît après 20 s.
 
-Les **actions propriétaire** (redémarrer la session, déconnecter l'appareil) demandent ton
-numéro de propriétaire ; la déconnexion se confirme en deux clics. L'API n'expose jamais les
-numéros en clair (ils sont masqués : `+242 •••• 42`).
+Le bouton **« Jumeler un autre numéro »** ouvre le formulaire pour lier un nouveau numéro
+(jusqu'à 100, réglable avec `MAX_SESSIONS`) ; « Revenir aux appareils liés » ramène à la liste.
+Chaque appareil a ses propres réglages et son dossier `data/sessions/<numéro>/` (l'ancienne
+session unique `data/session` est migrée automatiquement au démarrage).
+
+Les **actions propriétaire** (redémarrer la session, déconnecter l'appareil) s'appliquent à
+l'appareil dont le numéro est saisi ; la déconnexion se confirme en deux clics et supprime le
+dossier de cette session. L'API n'expose jamais les numéros en clair (ils sont masqués :
+`+242 •••• 56`).
+
+Pour répondre à tes propres commandes, tu peux aussi écrire dans ta discussion « Message à
+moi-même » : ces messages arrivent avec `fromMe = true`, le bot les reconnaît et répond.
 
 ### API du site
 
 | Route | Méthode | Rôle |
 | --- | --- | --- |
-| `/healthz` | GET | Santé pour Railway |
-| `/api/status` | GET | État public : `state`, `code`, `error`, `connected`, `botName`, `mode`, `prefix`, `version`, `uptimeSeconds` |
-| `/api/session` | GET | État + `paired` (session enregistrée), `dev`, `country` |
-| `/api/pair` | POST `{ "number": "242…" }` | Demande un code de jumelage |
-| `/api/restart` | POST `{ "number": "242…" }` | Redémarre la session (numéro propriétaire requis) |
-| `/api/logout` | POST `{ "number": "242…", "confirm": true }` | Déconnecte l'appareil (propriétaire + confirmation) |
+| `/healthz` | GET | Santé pour Railway (compteurs de sessions) |
+| `/api/status[?attempt=<id>]` | GET | `{ connected, totals: { sessions, connected, max }, sessions: [{ sid, paired, connected, state, number, botName, mode, prefix }], attempt }` |
+| `/api/pair` | POST `{ "number": "242…" }` | Crée (ou retrouve) la session du numéro et demande un code → `202 { ok, attempt }` |
+| `/api/session/:sid/restart` | POST `{ "number": "242…" }` | Redémarre cette session (numéro propriétaire de la session requis) |
+| `/api/session/:sid/logout` | POST `{ "number": "242…", "confirm": true }` | Déconnecte l'appareil et supprime la session (propriétaire + confirmation) |
+
+`attempt` (tentative de jumelage) : `{ id, sid, state, code, error, connected, number, botName, mode, prefix }`
+avec `state` parmi `starting`, `code`, `connected`, `error`. `sid` et `id` sont des identifiants
+aléatoires ; aucun numéro complet n'est renvoyé.
 
 ## Développement local
 
@@ -156,16 +191,17 @@ npm run menu-image   # régénère assets/menu.jpg à partir de assets/menu-bg.j
 ## Structure
 
 ```
-index.js                  point d'entrée (serveur HTTP sur PORT + EXTRA_PORTS, démarrage du bot)
+index.js                  point d'entrée (serveur HTTP sur PORT + EXTRA_PORTS, gestionnaire de sessions)
 railway.json              configuration de déploiement Railway
 src/
   config.js               variables d'environnement et constantes
   logger.js               journaux console + mémoire (lus par .logs)
   store.js                petits fichiers JSON dans data/ (écriture atomique)
-  utils.js                formatage, calculatrice, vCard, texte, cibles
+  utils.js                formatage, calculatrice, vCard, texte, cibles, identités PN/LID
   baileys.js              chargement unique de Baileys (alias baileys-2026)
-  menu.js                 menus texte (principal + catégories)
-  bot.js                  session WhatsApp, jumelage, routage, anti-lien
+  menu.js                 menus texte (principal + catégories) et message de bienvenue
+  sessions.js             SessionManager : jusqu'à 100 sessions, jumelage, migration, actions
+  bot.js                  une session WhatsApp (connexion, routage, anti-lien, bienvenue)
   commands/
     index.js              registre (30 commandes) et accès aux menus
     owner.js  group.js  tool.js  bug.js
@@ -185,7 +221,10 @@ data/                     session WhatsApp et réglages (ignoré par git)
 - Baileys est installé via l'alias npm `"@whiskeysockets/baileys": "npm:baileys-2026@^1.3.0"` ;
   le code importe `@whiskeysockets/baileys`. `sharp` est épinglé en `^0.32.2` pour rester
   compatible avec cette version (et pour les stickers / conversions d'images).
-- Le jumelage se fait uniquement par code (pas de QR). Une seule session à la fois
-  (`data/session`).
+- Le jumelage se fait uniquement par code (pas de QR). Plusieurs sessions tournent en
+  parallèle (une par numéro lié, dossier `data/sessions/<numéro>/`, 100 max par défaut).
+- `.menu` fonctionne aussi depuis le chat perso du propriétaire (« Message à moi-même ») et
+  avec les identités LID de WhatsApp : le propriétaire est reconnu par son numéro (PN), et les
+  réponses du bot ne sont jamais relancées comme des commandes.
 - `.antilink` ne supprime les liens que si le bot est administrateur du groupe.
 - `data/` n'est pas versionné : ne commit jamais ta session WhatsApp.

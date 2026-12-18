@@ -42,20 +42,6 @@
             Un code.<br>
             <span class="hl">Vous êtes en ligne.</span>
           </h1>
-          <p class="intro-text">
-            Mob-X-Ultra est un bot WhatsApp à 30 commandes, rangées dans quatre menus.
-            Relie ton WhatsApp à cette session avec un code à 8 caractères : le bot
-            s'installe dans tes discussions et répond à tes commandes.
-          </p>
-          <ul class="chips" aria-label="Les quatre menus">
-            <li class="chip"><span class="chip-emoji" aria-hidden="true">🅾️</span>OWNER</li>
-            <li class="chip"><span class="chip-emoji" aria-hidden="true">👥</span>GROUP</li>
-            <li class="chip"><span class="chip-emoji" aria-hidden="true">🧰</span>TOOL</li>
-            <li class="chip"><span class="chip-emoji" aria-hidden="true">🐞</span>BUG</li>
-          </ul>
-          <p class="intro-note">
-            Une fois lié, tape <code id="intro-cmd">.menu</code> dans n'importe quelle discussion WhatsApp.
-          </p>
         </section>
 
         <section class="console" aria-labelledby="console-titre">
@@ -102,6 +88,9 @@
               <p class="fineprint">
                 Le code s'affiche ici. Tu le saisis dans WhatsApp, puis cet appareil est lié à Mob-X-Ultra.
               </p>
+              <button class="btn btn-quiet" id="btn-back-connected" type="button" hidden>
+                Revenir aux appareils liés
+              </button>
             </div>
 
             <!-- 2. Préparation -->
@@ -160,6 +149,18 @@
               <p class="hint-line">
                 Tape <code id="hint-cmd">.menu</code> dans une discussion WhatsApp pour afficher le menu.
               </p>
+
+              <div class="linked-list">
+                <p class="linked-list-head">
+                  <span>Appareils liés</span>
+                  <span class="linked-count" id="linked-count">0 / 100</span>
+                </p>
+                <ul class="linked-items" id="linked-items" aria-label="Appareils liés"></ul>
+              </div>
+
+              <button class="btn btn-primary btn-pair-more" id="btn-new-pair" type="button">
+                Jumeler un autre numéro
+              </button>
 
               <details class="owner-box">
                 <summary>Actions propriétaire</summary>

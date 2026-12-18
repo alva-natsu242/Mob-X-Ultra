@@ -216,6 +216,44 @@ function formatPhone(jid) {
   return user ? `+${user}` : String(jid || '');
 }
 
+/* ── Identités WhatsApp (numéro PN ou identifiant LID) ───────────────────── */
+
+function jidServer(jid) {
+  const text = String(jid || '');
+  const at = text.indexOf('@');
+  return at === -1 ? '' : text.slice(at + 1);
+}
+
+// `123456@lid` : identifiant interne, ses chiffres ne sont pas un numéro.
+function isLidJid(jid) {
+  return jidServer(jid) === 'lid';
+}
+
+// `242065141056@s.whatsapp.net` (ou `@c.us`) : vrai numéro de téléphone.
+function isPnJid(jid) {
+  const server = jidServer(jid);
+  return server === 's.whatsapp.net' || server === 'c.us';
+}
+
+// `242065141056:12@s.whatsapp.net` → `242065141056@s.whatsapp.net` (sans appareil).
+function bareJid(jid) {
+  const text = String(jid || '');
+  if (!text.includes('@')) return '';
+  const [left, server] = text.split('@');
+  return `${left.split(':')[0]}@${server}`;
+}
+
+// Premier numéro de téléphone (PN) trouvé parmi plusieurs JID ; '' sinon.
+function pnFromJids(jids) {
+  for (const jid of jids || []) {
+    if (isPnJid(jid)) {
+      const digits = jidUser(jid);
+      if (digits) return digits;
+    }
+  }
+  return '';
+}
+
 module.exports = {
   sleep,
   cleanNumber,
@@ -229,4 +267,9 @@ module.exports = {
   resolveTargets,
   uniqueNumbers,
   formatPhone,
+  jidServer,
+  isLidJid,
+  isPnJid,
+  bareJid,
+  pnFromJids,
 };

@@ -2,8 +2,9 @@
   'use strict';
 
   /* Mob-X-Ultra — logique du site de jumelage.
-     Interroge /api/status en boucle et affiche la vue correspondant à l'état
-     de la session : formulaire → préparation → code → connecté. */
+     Interroge /api/status en boucle et affiche la vue correspondant à l'état :
+     formulaire → préparation → code → connecté (avec la liste des appareils
+     liés et le bouton « Jumeler un autre numéro »). */
 
   const $ = (id) => document.getElementById(id);
 
@@ -24,6 +25,7 @@
   const pairSubmit = $('pair-submit');
   const pairSubmitLabel = $('pair-submit-label');
   const formError = $('form-error');
+  const btnBack = $('btn-back-connected');
 
   const codeDisplay = $('code-display');
   const copyBtn = $('copy-code');
@@ -35,7 +37,10 @@
   const factMode = $('fact-mode');
   const factUptime = $('fact-uptime');
   const hintCmd = $('hint-cmd');
-  const introCmd = $('intro-cmd');
+
+  const linkedCount = $('linked-count');
+  const linkedItems = $('linked-items');
+  const btnNewPair = $('btn-new-pair');
 
   const ownerForm = $('owner-form');
   const ownerInput = $('owner-number');
@@ -62,6 +67,14 @@
   let logoutArmed = false;
   let armTimer = null;
   let toastTimer = null;
+  // Jumelage en cours : tentative suivie (conservée dans le navigateur pour
+  // retrouver le code après un rechargement de la page).
+  let attemptId = storageGet('mx-attempt');
+  // Vrai quand l'utilisateur ouvre le formulaire pour ajouter un numéro alors
+  // que des appareils sont déjà liés.
+  let adding = false;
+  // Dernière erreur de jumelage affichée dans le bandeau.
+  let savedError = '';
 
   /* ── stockage local (tolérant aux navigateurs privés) ─────────────────── */
 
@@ -75,15 +88,34 @@
 
   function storageSet(key, value) {
     try {
-      localStorage.setItem(key, value);
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
     } catch {
-      /* stockage indisponible : le numéro reste en mémoire */
+      /* stockage indisponible : l'état reste en mémoire */
     }
   }
 
   let localNumber = storageGet('mx-number');
 
   const digitsOf = (value) => String(value || '').replace(/\D/g, '');
+
+  // Même masquage que le serveur : +242065141056 → « +242 •••• 56 ».
+  function maskDigits(raw) {
+    const digits = digitsOf(raw);
+    if (!digits) return '';
+    if (digits.length <= 4) return `+${digits}`;
+    return `+${digits.slice(0, 3)} •••• ${digits.slice(-2)}`;
+  }
+
+  function emptyStatus() {
+    return {
+      connected: false,
+      totals: { sessions: 0, connected: 0, max: 100 },
+      sessions: [],
+      attempt: null,
+      uptimeSeconds: 0,
+    };
+  }
 
   /* ── petits utilitaires d'interface ───────────────────────────────────── */
 
@@ -124,6 +156,11 @@
     if (!ownerInput.value && localNumber) ownerInput.value = localNumber;
   }
 
+  function setAttempt(id) {
+    attemptId = id || '';
+    storageSet('mx-attempt', attemptId);
+  }
+
   /* ── cooldown du bouton « nouveau code » ──────────────────────────────── */
 
   function startCooldown(seconds = 20) {
@@ -146,30 +183,30 @@
 
   /* ── vues ─────────────────────────────────────────────────────────────── */
 
-  function viewFor(status) {
-    if (status.state === 'connected' || status.connected) return 'connected';
-    if (status.state === 'code' && status.code) return 'code';
-    if (status.state === 'starting') return 'pending';
+  function viewFor(status, attempt) {
+    if (attempt) {
+      if (attempt.state === 'code' && attempt.code) return 'code';
+      return 'pending';
+    }
+    const linked = Number(status.totals?.sessions) || 0;
+    if (linked > 0 && !adding) return 'connected';
     return 'form';
   }
 
-  function showView(next) {
+  function showView(next, prev) {
     if (next === currentView) return;
-    const prev = currentView;
     currentView = next;
     for (const [key, el] of Object.entries(views)) el.hidden = key !== next;
 
     if (next === 'code') startCooldown();
     if (next === 'connected') {
-      if (prev && prev !== 'connected') ownerFeedback('');
+      if (prev !== 'connected') ownerFeedback('');
       prefillOwner();
     }
     if (next === 'form') {
       disarmLogout();
-      if (prev === 'connected') {
-        ownerFeedback('');
-        toast('Appareil déconnecté. Un nouveau jumelage est nécessaire.');
-      }
+      const linked = Number(lastStatus?.totals?.sessions) || 0;
+      btnBack.hidden = linked === 0;
     }
     if (next !== 'form') showFormError('');
   }
@@ -183,50 +220,126 @@
     startCooldown();
   }
 
+  function primarySession(status) {
+    const linked = (status.sessions || []).filter((s) => s.paired);
+    return linked.find((s) => s.connected) || linked[0] || null;
+  }
+
+  function renderLinked(status) {
+    const sessions = status.sessions || [];
+    const totals = status.totals || { sessions: 0, max: 100 };
+    linkedCount.textContent = `${Number(totals.sessions) || 0} / ${Number(totals.max) || 100}`;
+    linkedItems.replaceChildren();
+
+    for (const session of sessions) {
+      const li = document.createElement('li');
+      const state = session.connected ? 'connected' : session.paired ? 'offline' : 'draft';
+      li.className = 'linked-item';
+      li.dataset.state = state;
+
+      const dot = document.createElement('i');
+      dot.className = 'linked-dot';
+      dot.setAttribute('aria-hidden', 'true');
+
+      const info = document.createElement('div');
+      info.className = 'linked-info';
+      const num = document.createElement('span');
+      num.className = 'linked-num';
+      num.textContent = session.number || 'Numéro masqué';
+      const meta = document.createElement('span');
+      meta.className = 'linked-meta';
+      meta.textContent = session.paired
+        ? `${session.botName || 'Mob-X-Ultra'} · préfixe ${session.prefix || '.'} · mode ${session.mode || 'public'}`
+        : 'Jumelage en cours…';
+      info.append(num, meta);
+
+      const badge = document.createElement('span');
+      badge.className = 'linked-badge';
+      badge.textContent = session.connected ? 'Connecté' : session.paired ? 'Hors ligne' : 'Installation';
+
+      li.append(dot, info, badge);
+      linkedItems.append(li);
+    }
+  }
+
   function updateConnected(status) {
-    connectedTitle.textContent = `${status.botName || 'Mob-X-Ultra'} est en ligne`;
-    connectedNumber.textContent = status.botNumber || 'Appareil lié';
-    factPrefix.textContent = status.prefix || '.';
-    factMode.textContent = status.mode || 'public';
+    const primary = primarySession(status);
+    const prefix = primary?.prefix || '.';
+    connectedTitle.textContent = `${primary?.botName || 'Mob-X-Ultra'} est en ligne`;
+    connectedNumber.textContent = primary?.number || 'Appareil lié';
+    factPrefix.textContent = prefix;
+    factMode.textContent = primary?.mode || 'public';
     factUptime.textContent = formatUptime(status.uptimeSeconds);
-    hintCmd.textContent = `${status.prefix || '.'}menu`;
+    hintCmd.textContent = `${prefix}menu`;
+    renderLinked(status);
   }
 
   function render(status) {
     if (!status) return;
     lastStatus = status;
+    const totals = status.totals || { sessions: 0, connected: 0, max: 100 };
 
-    const state = status.connected ? 'connected' : status.state || 'idle';
-    pill.dataset.state = state;
-    pillLabel.textContent = STATE_LABELS[state] || state;
+    let attempt = null;
+    if (attemptId) {
+      if (status.attempt && status.attempt.id === attemptId) {
+        attempt = status.attempt;
+      } else {
+        // Tentative perdue (serveur redémarré ou nettoyée).
+        setAttempt('');
+      }
+    }
 
-    if (status.state === 'error' && status.error) {
-      errText.textContent = status.error;
+    if (attempt && attempt.connected) {
+      setAttempt('');
+      adding = false;
+      attempt = null;
+      savedError = '';
+      toast('Appareil lié ✓');
+    } else if (attempt && attempt.state === 'error') {
+      savedError = attempt.error || 'Le jumelage a échoué. Réessaie dans un instant.';
+      setAttempt('');
+      adding = true;
+      attempt = null;
+    }
+
+    if (savedError) {
+      errText.textContent = savedError;
       errBanner.hidden = false;
     } else {
       errBanner.hidden = true;
     }
 
-    introCmd.textContent = `${status.prefix || '.'}menu`;
+    let pillState = 'idle';
+    if (attempt) {
+      pillState = attempt.state === 'code' ? 'code' : 'starting';
+    } else if (Number(totals.connected) > 0) {
+      pillState = 'connected';
+    } else if (Number(totals.sessions) > 0) {
+      pillState = 'starting';
+    }
+    pill.dataset.state = pillState;
+    pillLabel.textContent = STATE_LABELS[pillState] || pillState;
 
-    const next = viewFor(status);
-    if (next !== currentView) showView(next, currentView);
+    const next = viewFor(status, attempt);
+    showView(next, currentView);
 
-    if (next === 'code') updateCode(status.code);
+    if (next === 'code') updateCode(attempt?.code);
     if (next === 'connected') updateConnected(status);
+    if (next === 'form') btnBack.hidden = (Number(totals.sessions) || 0) === 0;
   }
 
   /* ── interrogation de l'état ──────────────────────────────────────────── */
 
   function schedule(delay) {
     clearTimeout(pollTimer);
-    const fast = currentView === 'pending' || currentView === 'code' || busy;
+    const fast = currentView === 'pending' || currentView === 'code' || busy || Boolean(attemptId);
     pollTimer = setTimeout(poll, typeof delay === 'number' ? delay : fast ? 1500 : 2500);
   }
 
   async function poll() {
     try {
-      const res = await fetch('/api/status', {
+      const query = attemptId ? `?attempt=${encodeURIComponent(attemptId)}` : '';
+      const res = await fetch(`/api/status${query}`, {
         headers: { accept: 'application/json' },
         cache: 'no-store',
       });
@@ -247,6 +360,7 @@
     if (busy) return;
     setBusy(true);
     showFormError('');
+    savedError = '';
     try {
       const res = await fetch('/api/pair', {
         method: 'POST',
@@ -255,18 +369,31 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        showFormError(data.error || "La demande n'a pas abouti. Réessaie dans un instant.");
+        const message = data.error || "La demande n'a pas abouti. Réessaie dans un instant.";
+        if (currentView === 'form') {
+          showFormError(message);
+        } else {
+          savedError = message;
+        }
         setBusy(false);
+        schedule(900);
         return;
       }
       localNumber = number;
       storageSet('mx-number', number);
-      if (data.status) render(data.status);
+      adding = true;
+      if (data.attempt?.id) {
+        setAttempt(data.attempt.id);
+        lastCode = null;
+        render({ ...(lastStatus || emptyStatus()), attempt: data.attempt });
+      }
     } catch {
-      showFormError('Impossible de joindre le serveur. Vérifie ta connexion puis réessaie.');
+      const message = 'Impossible de joindre le serveur. Vérifie ta connexion puis réessaie.';
+      if (currentView === 'form') showFormError(message);
+      else savedError = message;
     } finally {
       setBusy(false);
-      schedule(900);
+      schedule(800);
     }
   }
 
@@ -287,19 +414,33 @@
 
   newCodeBtn.addEventListener('click', () => {
     if (!localNumber) {
-      currentView = null;
-      render({
-        ...(lastStatus || {}),
-        state: 'idle',
-        connected: false,
-        code: null,
-        error: null,
-      });
+      setAttempt('');
+      adding = true;
+      render(lastStatus || emptyStatus());
       showFormError('Entre ton numéro pour demander un nouveau code.');
       numberInput.focus();
       return;
     }
     requestPair(localNumber);
+  });
+
+  /* ── « Jumeler un autre numéro » / retour ─────────────────────────────── */
+
+  btnNewPair.addEventListener('click', () => {
+    adding = true;
+    savedError = '';
+    showFormError('');
+    ownerFeedback('');
+    setAttempt('');
+    render(lastStatus || emptyStatus());
+    numberInput.focus();
+  });
+
+  btnBack.addEventListener('click', () => {
+    adding = false;
+    savedError = '';
+    showFormError('');
+    render(lastStatus || emptyStatus());
   });
 
   /* ── copie du code ────────────────────────────────────────────────────── */
@@ -335,7 +476,7 @@
 
   copyBtn.addEventListener('click', copyCode);
 
-  /* ── actions propriétaire ─────────────────────────────────────────────── */
+  /* ── actions propriétaire (par appareil lié) ──────────────────────────── */
 
   function disarmLogout() {
     logoutArmed = false;
@@ -362,10 +503,22 @@
 
   ownerForm.addEventListener('submit', (event) => event.preventDefault());
 
+  function sessionForNumber(number) {
+    const masked = maskDigits(number);
+    const list = lastStatus?.sessions || [];
+    return list.find((s) => s.paired && s.number === masked) || null;
+  }
+
   async function ownerAction(action) {
     const number = digitsOf(ownerInput.value) || localNumber;
     if (number.length < 8) {
       ownerFeedback('Entre ton numéro de propriétaire pour continuer.', true);
+      ownerInput.focus();
+      return;
+    }
+    const session = sessionForNumber(number);
+    if (!session) {
+      ownerFeedback('Aucun appareil lié ne correspond à ce numéro.', true);
       ownerInput.focus();
       return;
     }
@@ -374,7 +527,7 @@
     ownerFeedback(action === 'restart' ? 'Redémarrage demandé…' : 'Déconnexion demandée…');
     try {
       const body = action === 'logout' ? { number, confirm: true } : { number };
-      const res = await fetch(`/api/${action}`, {
+      const res = await fetch(`/api/session/${encodeURIComponent(session.sid)}/${action}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(body),
@@ -382,10 +535,12 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
         ownerFeedback(data.error || 'Action refusée.', true);
+      } else if (action === 'restart') {
+        ownerFeedback(`Redémarrage de ${session.number} demandé. Cette page se met à jour toute seule.`);
       } else {
-        if (action === 'restart') ownerFeedback('La session redémarre. Cette page se met à jour toute seule.');
-        if (data.status) render(data.status);
-        schedule(900);
+        ownerFeedback(`Appareil ${session.number} déconnecté.`);
+        toast('Appareil déconnecté');
+        poll();
       }
     } catch {
       ownerFeedback('Impossible de joindre le serveur.', true);
@@ -393,6 +548,7 @@
       btnRestart.disabled = false;
       btnLogout.disabled = false;
     }
+    schedule(900);
   }
 
   /* ── démarrage ────────────────────────────────────────────────────────── */

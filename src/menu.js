@@ -66,6 +66,24 @@ function mainMenu({ prefix, botName, mode, total, counts, ownerLabel }) {
   return lines.join('\n');
 }
 
+/* Message de bienvenue envoyé au propriétaire quand la session se connecte. */
+function welcomeText({ botName, ownerLabel, prefix, mode, total }) {
+  return [
+    `✅ *${botName} est en ligne !*`,
+    '',
+    '╔═════════════════╗',
+    '   ✦  M O B - X - U L T R A  ✦',
+    '╚═════════════════╝',
+    '',
+    `▸ Bot      : ${botName}`,
+    `▸ Owner    : ${ownerLabel}`,
+    `▸ Préfixe  : ${prefix}`,
+    `▸ Mode     : ${mode}`,
+    `▸ Commandes: ${total}`,
+    '━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+}
+
 function categoryMenu(categoryKey, { prefix, commands, ownerLabel, botName, mode }) {
   const c = CATEGORIES[categoryKey];
   const list = commands.filter((cmd) => cmd.category === categoryKey);
@@ -88,4 +106,4 @@ function categoryMenu(categoryKey, { prefix, commands, ownerLabel, botName, mode
   return lines.join('\n');
 }
 
-module.exports = { CATEGORIES, ORDER, mainMenu, categoryMenu };
+module.exports = { CATEGORIES, ORDER, mainMenu, categoryMenu, welcomeText };

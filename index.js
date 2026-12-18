@@ -2,7 +2,7 @@
 
 /*
  * Mob-X-Ultra — point d'entrée.
- * Démarre le site de jumelage (HTTP) puis la session WhatsApp du bot.
+ * Démarre le site de jumelage (HTTP) puis les sessions WhatsApp (jusqu'à 100).
  *
  * Le serveur écoute sur PORT (fourni par Railway, 3000 par défaut) et aussi
  * sur les ports listés dans EXTRA_PORTS (8080 et 2420 par défaut) : si le
@@ -12,20 +12,14 @@
 
 const { config } = require('./src/config');
 const { Logger } = require('./src/logger');
-const { MobXBot } = require('./src/bot');
+const { SessionManager } = require('./src/sessions');
 const { createServer } = require('./src/web/server');
 
 const logger = new Logger();
-const bot = new MobXBot({ logger });
+const manager = new SessionManager({ logger });
 
 let stopping = false;
 let started = false;
-
-function startBot() {
-  if (started) return;
-  started = true;
-  bot.start().catch((error) => logger.error('Démarrage du bot :', error.message));
-}
 
 function banner(port) {
   const base = config.publicUrl || `http://localhost:${port}`;
@@ -34,12 +28,12 @@ function banner(port) {
   logger.info(`  Dev : ${config.dev} (${config.country})`);
   logger.info(`  Site de jumelage : ${base}`);
   logger.info(`  Santé : ${base}/healthz`);
-  logger.info(`  Écoute : port ${port}`);
+  logger.info(`  Écoute : port ${port} · ${config.maxSessions} sessions max`);
   logger.info('╚══════════════════════════════════════════╝');
 }
 
 function listen(port, { primary = false } = {}) {
-  const server = createServer({ bot, logger });
+  const server = createServer({ manager, logger });
 
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {
@@ -58,13 +52,14 @@ function listen(port, { primary = false } = {}) {
   });
 
   server.listen(port, config.host, () => {
-    if (primary) {
-      banner(port);
-      // Une seule session WhatsApp, quel que soit le nombre de ports d'écoute.
-      startBot();
-    } else {
+    if (!primary) {
       logger.info(`Écoute aussi sur le port ${port} (EXTRA_PORTS).`);
+      return;
     }
+    banner(port);
+    if (started) return;
+    started = true;
+    manager.start().catch((error) => logger.error('Démarrage des sessions :', error.message));
   });
 
   return server;
@@ -75,20 +70,12 @@ for (const extra of config.extraPorts) {
   if (extra !== config.port) servers.push(listen(extra));
 }
 
-bot.on('open', () => {
-  logger.info('Session WhatsApp opérationnelle.');
-});
-
 async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
   logger.info(`${signal} reçu : arrêt propre…`);
   for (const server of servers) server.close();
-  try {
-    bot.sock?.end?.(new Error('arrêt du serveur'));
-  } catch {
-    /* déjà fermée */
-  }
+  await manager.shutdown().catch(() => {});
   setTimeout(() => process.exit(0), 400).unref();
 }
 

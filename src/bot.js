@@ -19,13 +19,14 @@ const { lib, browserTuple } = require('./baileys');
 const { config } = require('./config');
 const { Store } = require('./store');
 const registry = require('./commands');
+const { welcomeText } = require('./menu');
 const {
   sleep,
   cleanNumber,
   jidUser,
-  formatPhone,
-  formatUptime,
-  formatBytes,
+  bareJid,
+  isLidJid,
+  pnFromJids,
   extractText,
 } = require('./utils');
 
@@ -46,24 +47,33 @@ function classifyContent(content) {
 }
 
 class MobXBot extends EventEmitter {
-  constructor({ logger }) {
+  /*
+   * Un MobXBot = une session WhatsApp (un numéro lié), avec ses propres
+   * réglages et son propre dossier de session. Le SessionManager crée une
+   * instance par numéro jumelé (jusqu'à 100).
+   */
+  constructor({ logger, dataDir = config.dataDir, ownerNumber = null } = {}) {
     super();
     this.logger = logger;
     this.version = config.version;
-    this.store = new Store(config.dataDir, {
+    this.dataDir = dataDir;
+    this.store = new Store(dataDir, {
       prefix: config.defaultPrefix,
       botName: config.botName,
     });
-    this.sessionDir = path.join(config.dataDir, 'session');
+    this.sessionDir = path.join(dataDir, 'session');
     this.sock = null;
     this.connecting = false;
     this.connected = false;
     this.pairBusy = false;
-    this.pendingNumber = null;
+    this.pendingNumber = ownerNumber ? cleanNumber(ownerNumber) : null;
     this.reconnectTimer = null;
     this.reconnectAttempts = 0;
     this.startedAt = Date.now();
     this.started = false;
+    // Identifiants des messages envoyés par le bot (pour ne pas les traiter
+    // comme des commandes quand WhatsApp les renvoie dans le chat perso).
+    this.sentIds = new Set();
 
     this.pair = { state: 'idle', number: null, code: null, error: null, updatedAt: Date.now() };
   }
@@ -72,6 +82,7 @@ class MobXBot extends EventEmitter {
 
   setPair(patch) {
     Object.assign(this.pair, patch, { updatedAt: Date.now() });
+    this.emit('pair', this.pair);
   }
 
   status() {
@@ -82,7 +93,9 @@ class MobXBot extends EventEmitter {
       error: this.pair.error || null,
       number: this.pair.number || this.pendingNumber || null,
       connected: this.connected,
+      paired: this.credsRegistered(),
       botNumber: user?.id ? `+${jidUser(user.id)}` : null,
+      owner: this.ownerNumbers()[0] || null,
       botName: this.store.botName,
       mode: this.store.mode,
       prefix: this.store.prefix,
@@ -146,13 +159,10 @@ class MobXBot extends EventEmitter {
         this.setPair({ state: 'error', error: `Connexion impossible : ${error.message}` });
         this.scheduleReconnect();
       });
-    } else if (config.autoPairNumber) {
-      this.logger.info('WHATSAPP_NUMBER fourni : jumelage automatique…');
-      this.requestPairing(config.autoPairNumber).catch((error) => {
-        this.logger.error('Jumelage automatique :', error.message);
-      });
     } else {
-      this.logger.info('Aucune session : en attente d\'un jumelage sur le site.');
+      // Session pas encore liée : le SessionManager pilote le jumelage
+      // (formulaire du site ou WHATSAPP_NUMBER au démarrage).
+      this.logger.info('Session en attente de jumelage.');
     }
   }
 
@@ -463,6 +473,37 @@ class MobXBot extends EventEmitter {
 
   /* ── messages entrants ───────────────────────────────────────────────── */
 
+  /* ── chat perso (« Message à moi-même ») ─────────────────────────────── */
+
+  ownJids() {
+    const user = this.sock?.user || {};
+    return [user.id, user.lid, user.jid].filter(Boolean).map(bareJid).filter(Boolean);
+  }
+
+  /*
+   * Vrai si le message a été écrit par le propriétaire dans sa propre
+   * discussion (« Message à moi-même ») : le bot tourne sur son numéro, donc
+   * ces messages ont key.fromMe = true alors que c'est bien lui qui commande.
+   */
+  isSelfChat(key) {
+    if (!key || key.remoteJid?.endsWith('@g.us')) return false;
+    const own = this.ownJids();
+    if (!own.length) return false;
+    const candidates = [key.remoteJid, key.remoteJidAlt, key.senderPn].filter(Boolean).map(bareJid);
+    return candidates.some((jid) => own.includes(jid));
+  }
+
+  track(result) {
+    const id = result?.key?.id;
+    if (!id) return result;
+    this.sentIds.add(id);
+    if (this.sentIds.size > 400) {
+      const oldest = this.sentIds.values().next().value;
+      this.sentIds.delete(oldest);
+    }
+    return result;
+  }
+
   async onMessagesUpsert(update) {
     const { messages = [], type } = update || {};
     if (type !== 'notify') return;
@@ -470,8 +511,17 @@ class MobXBot extends EventEmitter {
       try {
         if (!msg?.message || !msg.key?.remoteJid) continue;
         if (msg.key.remoteJid === 'status@broadcast') continue;
-        if (msg.key.fromMe) continue;
-        await this.handleMessage(msg);
+        const selfChat = this.isSelfChat(msg.key);
+        if (msg.key.fromMe) {
+          // Messages du propriétaire dans son chat perso : on les traite.
+          // Tout le reste de « fromMe » (réponses envoyées par les autres
+          // appareils, messages du bot lui-même) est ignoré.
+          if (!selfChat) continue;
+          // Les réponses envoyées par le bot lui-même sont tracées : on ne
+          // les relance pas comme des commandes.
+          if (this.sentIds.has(msg.key.id)) continue;
+        }
+        await this.handleMessage(msg, { selfChat });
       } catch (error) {
         this.logger.error('Traitement message :', error.message);
       }
@@ -485,15 +535,22 @@ class MobXBot extends EventEmitter {
     return content;
   }
 
-  async handleMessage(msg) {
+  async handleMessage(msg, { selfChat = false } = {}) {
     const chat = msg.key.remoteJid;
     const isGroup = chat.endsWith('@g.us');
-    const sender = isGroup ? msg.key.participant || msg.key.participantPn || '' : chat;
+    const sender = isGroup
+      ? msg.key.participant || msg.key.participantAlt || msg.key.participantPn || ''
+      : chat;
+    // Un même compte arrive tantôt en numéro (@s.whatsapp.net), tantôt en LID
+    // (@lid) : on garde toutes ses formes pour reconnaître le propriétaire.
     const senderIds = [
       msg.key.participant,
+      msg.key.participantAlt,
       msg.key.participantPn,
       msg.key.participantLid,
       sender,
+      msg.key.remoteJidAlt,
+      msg.key.senderPn,
     ].filter(Boolean);
     const rawContent = msg.message;
     const content = this.unwrap(rawContent);
@@ -524,7 +581,14 @@ class MobXBot extends EventEmitter {
       return meta;
     };
 
-    const isOwner = senderIds.some((jid) => this.isOwnerNumber(jidUser(jid)));
+    // Propriétaire : le numéro lié qui écrit (PN), ou tout message du chat
+    // perso du bot (le propriétaire teste en s'écrivant à lui-même).
+    const pnDigits = pnFromJids([msg.key.remoteJidAlt, msg.key.senderPn, sender, ...senderIds]);
+    const isOwner =
+      selfChat ||
+      (pnDigits
+        ? this.isOwnerNumber(pnDigits)
+        : senderIds.some((jid) => !isLidJid(jid) && this.isOwnerNumber(jidUser(jid))));
 
     // ── Anti-lien (avant les commandes : un lien n'est pas une commande) ──
     if (isGroup && text && !text.startsWith(prefix)) {
@@ -646,7 +710,9 @@ class MobXBot extends EventEmitter {
     const bot = this;
 
     const reply = (message, options = {}) =>
-      sock.sendMessage(chat, { text: String(message), ...options }, { quoted: msg });
+      sock
+        .sendMessage(chat, { text: String(message), ...options }, { quoted: msg })
+        .then((sent) => bot.track(sent));
 
     const download = async (waMessage) => {
       const buffer = await lib.downloadMediaMessage(
@@ -694,7 +760,10 @@ class MobXBot extends EventEmitter {
       prefix: settings.prefix,
       log: (...a) => bot.logger.info(...a),
       reply,
-      replyWithMentions: (message, mentions) => sock.sendMessage(chat, { text: String(message), mentions }, { quoted: msg }),
+      replyWithMentions: (message, mentions) =>
+        sock
+          .sendMessage(chat, { text: String(message), mentions }, { quoted: msg })
+          .then((sent) => bot.track(sent)),
       getGroupMeta,
       download,
       findMedia,
@@ -702,7 +771,9 @@ class MobXBot extends EventEmitter {
   }
 
   sendMessage(jid, content, quoted) {
-    return this.sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
+    return this.sock
+      .sendMessage(jid, content, quoted ? { quoted } : undefined)
+      .then((sent) => this.track(sent));
   }
 
   /* ── menus ───────────────────────────────────────────────────────────── */
@@ -724,11 +795,13 @@ class MobXBot extends EventEmitter {
     const caption = this.mainMenuText(ctx.prefix);
     const imagePath = path.join(config.assetsDir, 'menu.jpg');
     if (fs.existsSync(imagePath)) {
-      return ctx.sock.sendMessage(
-        ctx.chat,
-        { image: fs.readFileSync(imagePath), caption, mimetype: 'image/jpeg' },
-        { quoted: ctx.msg },
-      );
+      return ctx.sock
+        .sendMessage(
+          ctx.chat,
+          { image: fs.readFileSync(imagePath), caption, mimetype: 'image/jpeg' },
+          { quoted: ctx.msg },
+        )
+        .then((sent) => this.track(sent));
     }
     return ctx.reply(caption);
   }
@@ -738,19 +811,15 @@ class MobXBot extends EventEmitter {
     const numbers = this.ownerNumbers();
     if (!numbers.length) return;
     const jid = `${numbers[0]}@s.whatsapp.net`;
-    const caption = [
-      '✅ *Mob-X-Ultra est en ligne !*',
-      '',
-      this.mainMenuText(),
-      '',
-      '_Session liée avec succès. Tape un préfixe + menu pour commencer._',
-    ].join('\n');
-    const imagePath = path.join(config.assetsDir, 'menu.jpg');
-    if (fs.existsSync(imagePath)) {
-      await sock.sendMessage(jid, { image: fs.readFileSync(imagePath), caption, mimetype: 'image/jpeg' });
-    } else {
-      await sock.sendMessage(jid, { text: caption });
-    }
+    const caption = welcomeText({
+      botName: this.store.botName,
+      ownerLabel: this.ownerLabel(),
+      prefix: this.store.prefix,
+      mode: this.store.mode,
+      total: registry.all.length,
+    });
+    const sent = await sock.sendMessage(jid, { text: caption });
+    this.track(sent);
     this.logger.info(`Message de bienvenue envoyé à +${numbers[0]}.`);
   }
 }
