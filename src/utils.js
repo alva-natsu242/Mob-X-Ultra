@@ -1,0 +1,232 @@
+'use strict';
+
+/* Mob-X-Ultra — utilitaires partagés (formatage, calcul, texte, cibles). */
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function cleanNumber(value) {
+  return String(value == null ? '' : value).replace(/\D/g, '');
+}
+
+function jidUser(jid) {
+  return String(jid || '')
+    .split('@')[0]
+    .split(':')[0]
+    .replace(/\D/g, '');
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} o`;
+  const units = ['Ko', 'Mo', 'Go', 'To'];
+  let value = n / 1024;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i += 1;
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[i]}`;
+}
+
+function formatUptime(totalSeconds) {
+  let s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const d = Math.floor(s / 86400);
+  s -= d * 86400;
+  const h = Math.floor(s / 3600);
+  s -= h * 3600;
+  const m = Math.floor(s / 60);
+  s -= m * 60;
+  const parts = [];
+  if (d) parts.push(`${d}j`);
+  if (h) parts.push(`${h}h`);
+  if (m) parts.push(`${m}min`);
+  parts.push(`${s}s`);
+  return parts.join(' ');
+}
+
+function formatDate(value) {
+  const d = value ? new Date(Number(value) * 1000) : new Date();
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toISOString().slice(0, 10);
+}
+
+/* ── Calculatrice : analyseur récursif, sans eval ─────────────────────────── */
+
+function calc(expression) {
+  const src = String(expression || '')
+    .replace(/,/g, '.')
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/²/g, '^2')
+    .trim();
+  if (!src) throw new Error('Expression vide.');
+  if (src.length > 120) throw new Error('Expression trop longue.');
+
+  let pos = 0;
+  const peek = () => src[pos];
+  const skip = () => {
+    while (pos < src.length && /\s/.test(src[pos])) pos += 1;
+  };
+
+  function number() {
+    skip();
+    const start = pos;
+    while (pos < src.length && /[0-9.]/.test(src[pos])) pos += 1;
+    if (start === pos) throw new Error(`Nombre attendu à la position ${pos + 1}.`);
+    const raw = src.slice(start, pos);
+    const value = Number(raw);
+    if (!Number.isFinite(value)) throw new Error(`Nombre invalide : ${raw}`);
+    return value;
+  }
+
+  function primary() {
+    skip();
+    const ch = peek();
+    if (ch === '(') {
+      pos += 1;
+      const value = expr();
+      skip();
+      if (peek() !== ')') throw new Error('Parentèse fermante manquante.');
+      pos += 1;
+      return value;
+    }
+    if (ch === '-') {
+      pos += 1;
+      return -primary();
+    }
+    if (ch === '+') {
+      pos += 1;
+      return primary();
+    }
+    return number();
+  }
+
+  function power() {
+    const base = primary();
+    skip();
+    if (peek() === '^') {
+      pos += 1;
+      return base ** power();
+    }
+    return base;
+  }
+
+  function term() {
+    let value = power();
+    for (;;) {
+      skip();
+      const op = peek();
+      if (op !== '*' && op !== '/' && op !== '%') return value;
+      pos += 1;
+      const right = power();
+      if (op === '*') value *= right;
+      else if (op === '/') {
+        if (right === 0) throw new Error('Division par zéro.');
+        value /= right;
+      } else {
+        if (right === 0) throw new Error('Modulo par zéro.');
+        value %= right;
+      }
+    }
+  }
+
+  function expr() {
+    let value = term();
+    for (;;) {
+      skip();
+      const op = peek();
+      if (op !== '+' && op !== '-') return value;
+      pos += 1;
+      value = op === '+' ? value + term() : value - term();
+    }
+  }
+
+  const result = expr();
+  skip();
+  if (pos < src.length) throw new Error(`Caractère inattendu « ${src[pos]} ».`);
+  if (!Number.isFinite(result)) throw new Error('Résultat hors limites.');
+  return Number(result.toFixed(10));
+}
+
+/* ── vCard ────────────────────────────────────────────────────────────────── */
+
+function buildVCard(name, phone) {
+  const full = String(name || 'Contact').replace(/[\r\n;:]/g, ' ').trim() || 'Contact';
+  const [first, ...rest] = full.split(/\s+/);
+  const last = rest.join(' ');
+  const number = String(phone || '').startsWith('+') ? String(phone) : `+${cleanNumber(phone)}`;
+  return [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `FN:${full}`,
+    `N:${last};${first};;;`,
+    `TEL;type=CELL;type=VOICE;waid=${cleanNumber(phone)}:${number}`,
+    'END:VCARD',
+  ].join('\n');
+}
+
+/* ── Texte d'un message ───────────────────────────────────────────────────── */
+
+function extractText(content) {
+  if (!content || typeof content !== 'object') return '';
+  if (typeof content.conversation === 'string') return content.conversation;
+  const candidates = [
+    'extendedTextMessage',
+    'imageMessage',
+    'videoMessage',
+    'documentMessage',
+    'documentWithCaptionMessage',
+    'buttonsResponseMessage',
+    'listResponseMessage',
+    'templateButtonReplyMessage',
+  ];
+  for (const key of candidates) {
+    const node = content[key];
+    if (!node) continue;
+    if (key === 'documentWithCaptionMessage') {
+      const inner = content.documentWithCaptionMessage?.message?.documentMessage;
+      if (inner?.caption) return inner.caption;
+      continue;
+    }
+    if (typeof node.text === 'string' && node.text) return node.text;
+    if (typeof node.caption === 'string' && node.caption) return node.caption;
+    if (typeof node.selectedDisplayText === 'string' && node.selectedDisplayText) return node.selectedDisplayText;
+    if (typeof node.title === 'string' && node.title) return node.title;
+  }
+  return '';
+}
+
+/* ── Cibles (@mentions, réponse, numéro) ─────────────────────────────────── */
+
+function uniqueNumbers(list) {
+  return [...new Set(list.map(cleanNumber).filter((n) => n.length >= 8 && n.length <= 15))];
+}
+
+function resolveTargets({ argsText = '', mentioned = [], quotedParticipant = '' }) {
+  const found = [];
+  for (const jid of mentioned || []) found.push(jidUser(jid));
+  if (quotedParticipant) found.push(jidUser(quotedParticipant));
+  const numeric = String(argsText || '').match(/\d{8,15}/g) || [];
+  found.push(...numeric);
+  return uniqueNumbers(found);
+}
+
+function formatPhone(jid) {
+  const user = jidUser(jid);
+  return user ? `+${user}` : String(jid || '');
+}
+
+module.exports = {
+  sleep,
+  cleanNumber,
+  jidUser,
+  formatBytes,
+  formatUptime,
+  formatDate,
+  calc,
+  buildVCard,
+  extractText,
+  resolveTargets,
+  uniqueNumbers,
+  formatPhone,
+};

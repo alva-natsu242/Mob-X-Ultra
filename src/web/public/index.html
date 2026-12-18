@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mob-X-Ultra — Jumelage WhatsApp</title>
+    <meta name="description" content="Lie ton WhatsApp à Mob-X-Ultra en un code. Un bot à 30 commandes, signé Alva Dev.">
+    <meta name="theme-color" content="#071c24">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=DM+Mono:wght@500&family=Instrument+Sans:wght@400;500;600&display=swap"
+    >
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Mob-X-Ultra, accueil">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <defs>
+              <linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#1fa79a"></stop>
+                <stop offset="1" stop-color="#0c2a34"></stop>
+              </linearGradient>
+            </defs>
+            <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#brand-g)"></rect>
+            <path d="M18 19l28 26M46 19L18 45" stroke="#f4ebd7" stroke-width="7" stroke-linecap="round"></path>
+            <circle cx="32" cy="32" r="5.5" fill="#ffb23e"></circle>
+          </svg>
+          <span class="brand-word">Mob-X-Ultra</span>
+        </a>
+        <p class="topbar-meta">Dev : Alva Dev 🇨🇬</p>
+      </header>
+
+      <main class="layout">
+        <section class="intro" aria-labelledby="titre">
+          <h1 id="titre">
+            Un numéro.<br>
+            Un code.<br>
+            <span class="hl">Vous êtes en ligne.</span>
+          </h1>
+          <p class="intro-text">
+            Mob-X-Ultra est un bot WhatsApp à 30 commandes, rangées dans quatre menus.
+            Relie ton WhatsApp à cette session avec un code à 8 caractères : le bot
+            s'installe dans tes discussions et répond à tes commandes.
+          </p>
+          <ul class="chips" aria-label="Les quatre menus">
+            <li class="chip"><span class="chip-emoji" aria-hidden="true">🅾️</span>OWNER</li>
+            <li class="chip"><span class="chip-emoji" aria-hidden="true">👥</span>GROUP</li>
+            <li class="chip"><span class="chip-emoji" aria-hidden="true">🧰</span>TOOL</li>
+            <li class="chip"><span class="chip-emoji" aria-hidden="true">🐞</span>BUG</li>
+          </ul>
+          <p class="intro-note">
+            Une fois lié, tape <code id="intro-cmd">.menu</code> dans n'importe quelle discussion WhatsApp.
+          </p>
+        </section>
+
+        <section class="console" aria-labelledby="console-titre">
+          <div class="console-band" aria-hidden="true"></div>
+          <div class="console-body">
+            <div class="console-head">
+              <h2 id="console-titre">Jumeler l'appareil</h2>
+              <span class="pill" id="state-pill" data-state="idle">
+                <i aria-hidden="true"></i>
+                <span id="state-label">Hors ligne</span>
+              </span>
+            </div>
+
+            <div class="banner" id="console-error" role="alert" hidden>
+              <span class="banner-mark" aria-hidden="true">!</span>
+              <span id="console-error-text"></span>
+            </div>
+
+            <!-- 1. Numéro -->
+            <div class="view" id="view-form">
+              <form id="pair-form" novalidate>
+                <label class="field-label" for="number">Numéro WhatsApp à relier</label>
+                <div class="phone-field">
+                  <span class="phone-plus" aria-hidden="true">+</span>
+                  <input
+                    id="number"
+                    name="number"
+                    type="tel"
+                    inputmode="numeric"
+                    autocomplete="tel"
+                    placeholder="242 06 123 4567"
+                    aria-describedby="number-help"
+                    required
+                  >
+                </div>
+                <p class="help" id="number-help">
+                  Indicatif pays inclus, sans « + ». Exemple : 242 06 123 4567 pour le Congo.
+                </p>
+                <p class="form-error" id="form-error" role="alert" hidden></p>
+                <button class="btn btn-primary" id="pair-submit" type="submit">
+                  <span id="pair-submit-label">Recevoir le code</span>
+                </button>
+              </form>
+              <p class="fineprint">
+                Le code s'affiche ici. Tu le saisis dans WhatsApp, puis cet appareil est lié à Mob-X-Ultra.
+              </p>
+            </div>
+
+            <!-- 2. Préparation -->
+            <div class="view" id="view-pending" hidden>
+              <div class="loader" aria-hidden="true"><span></span><span></span><span></span></div>
+              <p class="pending-title">WhatsApp prépare ton code…</p>
+              <p class="help">Ça prend quelques secondes. Reste sur cette page : le code s'affiche dès qu'il est prêt.</p>
+            </div>
+
+            <!-- 3. Code -->
+            <div class="view" id="view-code" hidden>
+              <p class="field-label" id="code-label">Ton code de jumelage</p>
+              <div class="code-row">
+                <output class="code" id="code-display" aria-labelledby="code-label">••••-••••</output>
+                <button class="btn btn-ghost btn-small" id="copy-code" type="button">Copier le code</button>
+              </div>
+              <ol class="steps">
+                <li>Ouvre WhatsApp sur le téléphone à relier.</li>
+                <li>Va dans <b>Appareils liés</b>, puis <b>Lier un appareil</b>.</li>
+                <li>Choisis <b>Lier avec un numéro de téléphone</b> et saisis le code.</li>
+              </ol>
+              <p class="waiting"><i aria-hidden="true"></i> En attente de la validation sur le téléphone…</p>
+              <button class="btn btn-ghost btn-small" id="new-code" type="button">Demander un nouveau code</button>
+            </div>
+
+            <!-- 4. Connecté -->
+            <div class="view" id="view-connected" hidden>
+              <div class="linked">
+                <span class="seal" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12.5l4.5 4.5L19 7.5"></path>
+                  </svg>
+                </span>
+                <div>
+                  <p class="linked-label">Appareil lié</p>
+                  <p class="linked-title" id="connected-title">Mob-X-Ultra est en ligne</p>
+                  <p class="linked-sub" id="connected-number">+242 •••• 42</p>
+                </div>
+              </div>
+
+              <dl class="live-facts">
+                <div>
+                  <dt>Préfixe</dt>
+                  <dd id="fact-prefix">.</dd>
+                </div>
+                <div>
+                  <dt>Mode</dt>
+                  <dd id="fact-mode">public</dd>
+                </div>
+                <div>
+                  <dt>Serveur en marche depuis</dt>
+                  <dd id="fact-uptime">—</dd>
+                </div>
+              </dl>
+
+              <p class="hint-line">
+                Tape <code id="hint-cmd">.menu</code> dans une discussion WhatsApp pour afficher le menu.
+              </p>
+
+              <details class="owner-box">
+                <summary>Actions propriétaire</summary>
+                <form id="owner-form" novalidate>
+                  <label class="field-label" for="owner-number">Ton numéro WhatsApp de propriétaire</label>
+                  <input
+                    class="text-input"
+                    id="owner-number"
+                    type="tel"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    placeholder="242 06 123 4567"
+                  >
+                  <div class="owner-actions">
+                    <button class="btn btn-ghost btn-small" id="btn-restart" type="button">Redémarrer la session</button>
+                    <button class="btn btn-danger btn-small" id="btn-logout" type="button">Déconnecter l'appareil</button>
+                  </div>
+                  <p class="help owner-feedback" id="owner-feedback" role="status"></p>
+                </form>
+              </details>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-inner">
+          <p>Mob-X-Ultra 1.0.0 — Dev : Alva Dev 🇨🇬</p>
+          <p>Bot WhatsApp propulsé par baileys-2026</p>
+        </div>
+      </footer>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
