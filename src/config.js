@@ -29,6 +29,12 @@ const config = {
   botName: process.env.BOT_NAME || 'Mob-X-Ultra',
   defaultPrefix: process.env.PREFIX || '.',
   port: Number(process.env.PORT) || 3000,
+  // Ports d'écoute supplémentaires (ex. 2420 si le domaine Railway pointe sur
+  // ce port). EXTRA_PORTS="" les désactive ; EXTRA_PORTS="8080,2420" les choisit.
+  extraPorts: String(process.env.EXTRA_PORTS ?? '2420')
+    .split(/[,\s;]+/)
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value > 0 && value < 65536),
   host: '0.0.0.0',
   dataDir: process.env.DATA_DIR || path.join(ROOT, 'data'),
   assetsDir: path.join(ROOT, 'assets'),

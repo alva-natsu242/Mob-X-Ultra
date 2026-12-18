@@ -3,6 +3,11 @@
 /*
  * Mob-X-Ultra — point d'entrée.
  * Démarre le site de jumelage (HTTP) puis la session WhatsApp du bot.
+ *
+ * Le serveur écoute sur PORT (fourni par Railway, 3000 par défaut) et aussi
+ * sur les ports listés dans EXTRA_PORTS (2420 par défaut) : si le domaine
+ * public de Railway est configuré sur un port cible différent de PORT, le
+ * site répond quand même.
  */
 
 const { config } = require('./src/config');
@@ -12,28 +17,63 @@ const { createServer } = require('./src/web/server');
 
 const logger = new Logger();
 const bot = new MobXBot({ logger });
-const server = createServer({ bot, logger });
 
 let stopping = false;
+let started = false;
 
-server.on('error', (error) => {
-  logger.error(`Serveur HTTP : ${error.message}`);
-  if (error.code === 'EADDRINUSE') {
-    logger.error(`Le port ${config.port} est déjà utilisé.`);
-    process.exit(1);
-  }
-});
+function startBot() {
+  if (started) return;
+  started = true;
+  bot.start().catch((error) => logger.error('Démarrage du bot :', error.message));
+}
 
-server.listen(config.port, config.host, () => {
-  const where = config.publicUrl || `http://localhost:${config.port}`;
-  logger.info(`╔══════════════════════════════════════════╗`);
+function banner(port) {
+  const base = config.publicUrl || `http://localhost:${port}`;
+  logger.info('╔══════════════════════════════════════════╗');
   logger.info(`  Mob-X-Ultra v${config.version} — ${config.botName}`);
   logger.info(`  Dev : ${config.dev} (${config.country})`);
-  logger.info(`  Site de jumelage : ${where}`);
-  logger.info(`  Santé : ${where}/healthz`);
-  logger.info(`╚══════════════════════════════════════════╝`);
-  bot.start().catch((error) => logger.error('Démarrage du bot :', error.message));
-});
+  logger.info(`  Site de jumelage : ${base}`);
+  logger.info(`  Santé : ${base}/healthz`);
+  logger.info(`  Écoute : port ${port}`);
+  logger.info('╚══════════════════════════════════════════╝');
+}
+
+function listen(port, { primary = false } = {}) {
+  const server = createServer({ bot, logger });
+
+  server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      if (primary) {
+        logger.error(`Le port ${port} (PORT) est déjà utilisé : arrêt.`);
+        process.exit(1);
+      }
+      logger.warn(`Port ${port} (EXTRA_PORTS) déjà utilisé : ignoré.`);
+      return;
+    }
+    if (primary) {
+      logger.error(`Serveur HTTP : ${error.message}`);
+      process.exit(1);
+    }
+    logger.warn(`Serveur HTTP sur le port ${port} : ${error.message}`);
+  });
+
+  server.listen(port, config.host, () => {
+    if (primary) {
+      banner(port);
+      // Une seule session WhatsApp, quel que soit le nombre de ports d'écoute.
+      startBot();
+    } else {
+      logger.info(`Écoute aussi sur le port ${port} (EXTRA_PORTS).`);
+    }
+  });
+
+  return server;
+}
+
+const servers = [listen(config.port, { primary: true })];
+for (const extra of config.extraPorts) {
+  if (extra !== config.port) servers.push(listen(extra));
+}
 
 bot.on('open', () => {
   logger.info('Session WhatsApp opérationnelle.');
@@ -43,7 +83,7 @@ async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
   logger.info(`${signal} reçu : arrêt propre…`);
-  server.close();
+  for (const server of servers) server.close();
   try {
     bot.sock?.end?.(new Error('arrêt du serveur'));
   } catch {

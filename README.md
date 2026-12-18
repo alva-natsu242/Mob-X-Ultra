@@ -92,6 +92,14 @@ site de jumelage par code à 8 caractères et une image de menu envoyée directe
    | `PREFIX` | `.` | Préfixe par défaut |
    | `WHATSAPP_NUMBER` | `242060000000` | Jumelage automatique au démarrage (sinon via le site) |
    | `PUBLIC_URL` | `https://…up.railway.app` | Adresse affichée dans les journaux |
+   | `EXTRA_PORTS` | `2420` | Ports d'écoute en plus de `PORT` (2420 par défaut) |
+
+   > **Port** : ne fixe pas `PORT` toi-même sur Railway. Railway fournit `PORT` et y fait
+   > pointer ton domaine. Si tu préfères un port cible précis (ex. 2420 dans
+   > *Settings → Networking → Public Networking*), laisse `EXTRA_PORTS=2420` (valeur par
+   > défaut) : le bot écoute à la fois sur `PORT` et sur 2420. Une erreur **502
+   > « Application failed to respond »** signifie que le domaine pointe vers un port où
+   > rien n'écoute : ajoute ce port dans `EXTRA_PORTS` ou remets le port cible sur `PORT`.
 
 3. **Volume (recommandé)** : ajoute un volume monté sur `/app/data`. Sans volume, la session
    WhatsApp est perdue à chaque redéploiement et il faut se rejumeler.
@@ -140,12 +148,14 @@ npm run menu-image   # régénère assets/menu.jpg à partir de assets/menu-bg.j
 - Copie `.env.example` vers `.env` ou exporte les variables dans ton shell.
 - `assets/menu-bg.jpg` est créé par `npm run menu-image` s'il manque ; remplace-le par ta
   propre image 1080×1350 pour personnaliser le fond du menu, puis relance la commande.
-- `PORT` change le port du site. `DATA_DIR` change le dossier des données (défaut : `data/`).
+- `PORT` change le port du site et `EXTRA_PORTS` les ports d'écoute supplémentaires
+  (`EXTRA_PORTS=` vide pour n'écouter que sur `PORT`). `DATA_DIR` change le dossier des
+  données (défaut : `data/`).
 
 ## Structure
 
 ```
-index.js                  point d'entrée (serveur HTTP + démarrage du bot)
+index.js                  point d'entrée (serveur HTTP sur PORT + EXTRA_PORTS, démarrage du bot)
 railway.json              configuration de déploiement Railway
 src/
   config.js               variables d'environnement et constantes
