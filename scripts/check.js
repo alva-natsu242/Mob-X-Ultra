@@ -1906,8 +1906,8 @@ async function main() {
   assert(recentBefore === true && acc.isLoggedInRecently('tempo') === false, 'Accounts : plus de connexion récente après logout');
   fs.rmSync(accFile, { force: true });
 
-  /* 8 ter. Telegram : jumelage verrouillé par la connexion site ---------- */
-  section('Telegram · connexion obligatoire');
+  /* 8 ter. Telegram : jumelage OUVERT (aucune connexion site exigée) ------ */
+  section('Telegram · jumelage ouvert (sans connexion site)');
   {
     const tgAccFile = path.join(os.tmpdir(), `mx-tg-accounts-${process.pid}.json`);
     fs.rmSync(tgAccFile, { force: true });
@@ -1975,24 +1975,28 @@ async function main() {
         lockStartPhotos.length === 1 &&
           lockTexts(100).length === 0 &&
           /MOB-X-ULTRA/.test(lockCaption) &&
-          lockCaption.includes(siteHost) &&
-          /\/login/.test(lockCaption) &&
-          /Login first/.test(lockCaption),
-        'Telegram : /start verrouillé → un seul message (carte) avec le rappel de connexion dans la légende',
+          /Welcome/.test(lockCaption) &&
+          /\/pair 24206…/.test(lockCaption) &&
+          !/Login first/.test(lockCaption) &&
+          !lockCaption.includes(siteHost) &&
+          !/log in on (the )?site|website/i.test(lockCaption),
+        'Telegram : /start → un seul message (carte), menu direct, aucun rappel de connexion / lien du site',
       );
+      // PAIR sans aucune connexion : le jumelage démarre tout de suite.
       await lockBot.handleUpdate(lockMsg(100, '/pair 242061234567'));
       assert(
-        lockPaired.length === 0 && /Login required before pairing/.test(lockLast(100)) && lockLast(100).includes(siteHost),
-        'Telegram : /pair refusé tant que le compte ne s\'est pas connecté sur le site',
+        lockPaired.length === 1 && lockPaired[0] === '242061234567' && /Generating a pairing code/.test(lockLast(100)) &&
+          !/Login required/i.test(lockLast(100)) && !lockLast(100).includes(siteHost),
+        'Telegram : /pair fonctionne sans connexion site (aucun frein, code demandé directement)',
       );
       await lockBot.handleUpdate({ callback_query: { id: 'lcb1', data: 'howto', from: { id: 100 }, message: { chat: { id: 100, type: 'private' }, message_id: 5 } } });
       assert(
-        /Login required before pairing/.test(lockLast(100)) &&
-          lockLast(100).includes(siteHost) &&
-          /\/login/.test(lockLast(100)) &&
-          /no email, no Google/.test(lockLast(100)) &&
-          !/LINK A WHATSAPP NUMBER/.test(lockLast(100)),
-        'Telegram : bouton « 🔗 PAIR » (verrouillé) → étapes de connexion site (nom + mot de passe, sans Google) dans un seul message',
+        /LINK A WHATSAPP NUMBER/.test(lockLast(100)) &&
+          /\/pair 242061234567/.test(lockLast(100)) &&
+          !/Login required/i.test(lockLast(100)) &&
+          !lockLast(100).includes(siteHost) &&
+          !/log in/i.test(lockLast(100)),
+        'Telegram : bouton « 🔗 PAIR » → étapes de jumelage directement (aucune connexion demandée, pas de lien du site)',
       );
 
       // Comptes : création par l'admin uniquement.
@@ -2019,7 +2023,7 @@ async function main() {
         'Telegram : le bot détecte la connexion sur le site et débloque le jumelage',
       );
       await lockBot.handleUpdate(lockMsg(100, '/pair 242061234567'));
-      assert(lockPaired.length === 1 && lockPaired[0] === '242061234567' && /Generating a pairing code/.test(lockLast(100)), 'Telegram : /pair autorisé après connexion détectée');
+      assert(lockPaired.length === 2 && lockPaired[1] === '242061234567' && /Generating a pairing code/.test(lockLast(100)), 'Telegram : /pair toujours disponible après connexion détectée');
 
       // Connexion directe dans Telegram : /login <nom> <mot de passe> (mêmes identifiants que le site).
       await lockBot.handleUpdate(lockMsg(90001, '/adduser direct secret123'));
@@ -2048,7 +2052,7 @@ async function main() {
         'Telegram : la carte du menu (style Dentsu) est envoyée juste après la connexion : LOGIN + PUBLIC, statut Ready, compte en ligne',
       );
       await lockBot.handleUpdate(lockMsg(150, '/pair 242061111111'));
-      assert(lockPaired.length === 2 && lockPaired[1] === '242061111111' && /Generating a pairing code/.test(lockLast(150)), 'Telegram : /pair autorisé après /login direct');
+      assert(lockPaired.length === 3 && lockPaired[2] === '242061111111' && /Generating a pairing code/.test(lockLast(150)), 'Telegram : /pair disponible après /login direct');
       // Le mot de passe n'est jamais renvoyé dans une réponse.
       assert(!lockTexts(150).some((t) => t.includes('secret123')), 'Telegram : aucun message du bot ne répète le mot de passe');
 
@@ -2057,11 +2061,12 @@ async function main() {
       const tryMsg = (text) => ({ message: { chat: { id: 160, type: 'private' }, from: tgFrom(160), text } });
       for (let i = 0; i < 10; i += 1) await lockBot.handleUpdate(tryMsg(`/login essais faux${i}`));
       assert(/Wrong name or password/.test(lockLast(160)) && !tgAccounts.get('essais').telegramId, 'Telegram : 10 échecs de /login → refusés');
-      await lockBot.handleUpdate(tryMsg('/login essais secret123'));
-      assert(/Too many attempts/.test(lockLast(160)) && !tgAccounts.get('essais').telegramId, 'Telegram : après 10 échecs, /login est bloqué quelques minutes');
-      // /login sans argument : les deux méthodes sont rappelées.
+      // Sans compte, /pair reste possible (aucun frein) même après un blocage de /login.
+      await lockBot.handleUpdate(tryMsg('/pair 242062222222'));
+      assert(lockPaired.length === 4 && lockPaired[3] === '242062222222' && /Generating a pairing code/.test(lockLast(160)), 'Telegram : /pair fonctionne toujours, même sans compte et après blocage de /login');
+      // /login sans argument : la méthode directe est rappelée, sans renvoi au site.
       await lockBot.handleUpdate(tryMsg('/login'));
-      assert(/\/login &lt;name&gt; &lt;password&gt;/.test(lockLast(160)) && /\/login &lt;name&gt;/.test(lockLast(160)), 'Telegram : /login seul rappelle les deux méthodes (directe ou après le site)');
+      assert(/\/login &lt;name&gt; &lt;password&gt;/.test(lockLast(160)) && /\/pair 24206…/.test(lockLast(160)) && !lockLast(160).includes(siteHost) && !/website/i.test(lockLast(160)), 'Telegram : /login seul rappelle la connexion directe (sans lien du site) et que /pair marche sans compte');
 
       // Un autre compte ne peut pas prendre la discussion déjà reliée.
       await lockBot.handleUpdate(lockMsg(90001, '/adduser autre secret123'));

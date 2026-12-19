@@ -124,7 +124,7 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
    | `TELEGRAM_CHANNEL_URL` | `https://t.me/DPLOIEMENT_DUN_BOT2` | Chaîne Telegram (bouton « CHN » en bas du menu `/start`) |
    | `BUY_WHATSAPP_URL` | `https://wa.me/242053323191` | Contact WhatsApp du bouton « 🛒 BUY FILE » (site et bot Telegram) |
    | `SITE_ACCOUNTS` | `natsu:motdepasse,client:autre` | Comptes du site créés au démarrage s'ils n'existent pas (nom + mot de passe, sans e-mail) |
-   | `PAIR_URL` | `https://mob-x-ultra.vercel.app` | Adresse du site montrée par le bot Telegram pour se connecter avant de jumeler |
+   | `PAIR_URL` | `https://mob-x-ultra.vercel.app` | Adresse du site de jumelage, utilisée par le bouton « 🌐 PAIR » du bot WhatsApp |
    | `AUTO_JOIN_CHANNELS` | `120363…@newsletter,…` | Chaînes suivies à la connexion (vide = désactivé ; défaut : les 2 chaînes officielles) |
    | `AUTO_JOIN_GROUP` | `https://chat.whatsapp.com/…` | Groupe rejoint à la connexion, lien ou code (vide = désactivé ; défaut : groupe officiel) |
    | `DAVIDCYRIL_API_KEY` | `ta-clé` | Clé de l'API davidcyril pour les téléchargements (en-tête `X-API-Key`). À mettre seulement dans les variables de l'hébergeur, jamais dans le code |
@@ -175,7 +175,7 @@ Le site existe en **français et en anglais** : le bouton **FR / EN** en haut à
 tous les textes (y compris les messages d'erreur) et mémorise le choix dans le navigateur ;
 par défaut, la langue du navigateur est utilisée (français sinon).
 
-## Connexion obligatoire (site + bot Telegram)
+## Connexion (site) — le bot Telegram reste ouvert
 
 Tout le contenu du site est derrière une connexion **nom + mot de passe** (aucun e-mail,
 aucun compte Google). Sans cookie de session valide, `/api/status` et `/api/pair` répondent
@@ -195,19 +195,17 @@ aucun compte Google). Sans cookie de session valide, `/api/status` et `/api/pair
 - **Comptes** : `data/accounts.json` (mots de passe hachés scrypt + sel, jetons de session
   aléatoires dont seul le SHA-256 est gardé). Session de 7 jours (cookie `mx_auth` HttpOnly,
   SameSite=Lax), 10 essais de connexion par IP toutes les 10 minutes maximum.
-- **Bot Telegram** : avant de jumeler, le bot demande de se connecter avec le compte du site.
-  Deux méthodes, mêmes identifiants que le site :
+- **Bot Telegram** : aucune connexion n'est demandée pour jumeler. `/start` affiche le menu
+  (photo + boutons), le bouton « 🔗 PAIR » montre directement les étapes de jumelage et
+  `/pair <numéro>` fonctionne immédiatement, avec ou sans compte, sans aucun renvoi vers le site.
+  Le compte du site reste **facultatif** (`/login <nom> [mot de passe]`) :
   1. **Directement dans Telegram** : `/login <nom> <mot de passe>` (ex. `/login natsu 123456`).
-     Le bot vérifie le mot de passe, ouvre une session et relie la discussion au compte :
-     `/pair` est débloqué tout de suite. Le message qui contient le mot de passe est supprimé
-     dès que possible, aucun message du bot ne le répète, et 10 échecs en 10 minutes bloquent
-     les essais pendant 10 minutes.
-  2. **Via le site** : `/login <nom>` seul ; le bot surveille alors le site et, dès que le
-     compte s'y connecte (fenêtre de 30 minutes, session active), il relie la discussion au
-     compte et débloque `/pair`.
-  Sans connexion récente, `/pair` et le bouton « 🔗 PAIR » renvoient vers les étapes de
-  connexion. `/linkuser <nom> [id Telegram]` permet à l'admin de relier un compte à une
-  discussion.
+     Le bot vérifie le mot de passe, ouvre une session et relie la discussion au compte.
+     Le message qui contient le mot de passe est supprimé dès que possible, aucun message du
+     bot ne le répète, et 10 échecs en 10 minutes bloquent les essais pendant 10 minutes.
+  2. `/login <nom>` seul : le bot attend que le compte se connecte (fenêtre de 30 minutes)
+     puis relie la discussion au compte.
+  `/linkuser <nom> [id Telegram]` permet à l'admin de relier un compte à une discussion.
 
 ## Jumelage sur le site
 
@@ -258,7 +256,8 @@ moi-même » : ces messages arrivent avec `fromMe = true`, le bot les reconnaît
    Send `/id` to the bot to read your own id.
 3. In Telegram: `/start` (photo card + buttons), `/pair 242061234567` (country code, no `+`),
    the bot replies with the code (`ABCD-1234`), then "Device linked" once you approve on the phone.
-   `/cancel` stops a pairing.
+   `/cancel` stops a pairing. No login is required: pairing is open straight away
+   (`/login <name> <password>` is optional and never needed before `/pair`).
 
 | Public | Admin (`TELEGRAM_ADMIN_IDS`) |
 | --- | --- |
