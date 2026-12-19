@@ -101,6 +101,8 @@ const config = {
   telegramDevUrl: (process.env.TELEGRAM_DEV_URL || 'https://t.me/Natsu_or_Dentsu').trim(),
   // Chaîne Telegram du bot (bouton « CHN » en bas du menu Telegram).
   telegramChannelUrl: (process.env.TELEGRAM_CHANNEL_URL || 'https://t.me/DPLOIEMENT_DUN_BOT2').trim(),
+  // Contact WhatsApp affiché par le bouton « BUY FILE » (site + bot Telegram).
+  buyWhatsAppUrl: (process.env.BUY_WHATSAPP_URL || 'https://wa.me/242053323191').trim(),
 
   // ── Menu (en-tête) et bouton de jumelage ─────────────────────────────────
   // Nom affiché après « Owner : » dans le menu (OWNER_NAME, défaut natsu).

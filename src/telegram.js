@@ -15,8 +15,9 @@
  *   PUBLIC : /start (photo card) · /pair <number> · /runtime · /ping ·
  *            /writedev [message] · /help · /id · /cancel
  *   ADMIN  : /alive · /listpair · /delpair <number|all> · /stopbot ·
- *            /startbot · /xbug <message> · /spamnumber <number> <count> <text> ·
- *            /broadcast <message>
+ *            /startbot · /xbug <message | number reason> ·
+ *            /spamnumber <number> <count> <text> ·
+ *            /broadcast <message> (everyone who started the bot)
  *   Admin commands only answer to the Telegram ids listed in
  *   TELEGRAM_ADMIN_IDS (config.telegramAdminIds). /id shows your own id.
  *
@@ -54,9 +55,9 @@ const ADMIN_MENU = [
   { command: 'delpair', description: 'Unlink a number (or all)' },
   { command: 'stopbot', description: 'Pause every WhatsApp session' },
   { command: 'startbot', description: 'Resume paused sessions' },
-  { command: 'xbug', description: 'Send a bug report' },
+  { command: 'xbug', description: 'Bug report, or user report: /xbug <number> <reason>' },
   { command: 'spamnumber', description: 'Repeat a message to a number (max 10)' },
-  { command: 'broadcast', description: 'Announce to every owner' },
+  { command: 'broadcast', description: 'Announce to everyone who started the bot' },
 ];
 
 const ADMIN_COMMANDS = new Set([
@@ -138,13 +139,19 @@ function createTelegram({
   adminIds,
   devUrl,
   photoPath,
+  usersFile: usersFileOpt,
 }) {
   const doFetch = fetchImpl || globalThis.fetch;
   const base = `${apiBase}/bot${token}`;
   const admins = [...new Set(adminIds === undefined ? parseIdList(config.telegramAdminIds) : parseIdList([].concat(adminIds).join(',')))];
   const developerUrl = String(devUrl === undefined ? config.telegramDevUrl : devUrl || '');
   const channelUrl = String(config.telegramChannelUrl || 'https://t.me/DPLOIEMENT_DUN_BOT2');
+  const buyWaUrl = String(config.buyWhatsAppUrl || 'https://wa.me/242053323191');
   const botPhoto = photoPath === undefined ? path.join(config.assetsDir, 'menu.jpg') : photoPath;
+  /* Fichier JSON des discussions privées qui ont envoyé /start (audience de
+     /broadcast). Vide ('') = pas de persistance (tests). */
+  const botUsersFile =
+    usersFileOpt === undefined ? path.join(config.dataDir, 'telegram-users.json') : String(usersFileOpt || '');
 
   let stopped = false;
   let polling = false;
@@ -155,8 +162,46 @@ function createTelegram({
   let ticketSeq = 0;
   /** @type {Map<number|string, { attemptId: string, digits: string, lastCode: string|null, timer: NodeJS.Timeout|null }>} */
   const pending = new Map();
-  /** Last bug reports received through /xbug (in memory, newest first). */
+  /** Bug reports and user reports received through /xbug (newest first). */
   const bugReports = [];
+  /** Private chats that started the bot (/start): /broadcast audience. */
+  const botUsers = loadBotUsers();
+  let botUsersDirty = false;
+
+  function loadBotUsers() {
+    const set = new Set();
+    if (!botUsersFile) return set;
+    try {
+      const raw = JSON.parse(fs.readFileSync(botUsersFile, 'utf8'));
+      const list = Array.isArray(raw) ? raw : raw && Array.isArray(raw.users) ? raw.users : [];
+      for (const id of list) if (/^-?\d+$/.test(String(id))) set.add(String(id));
+    } catch {
+      /* premier démarrage */
+    }
+    return set;
+  }
+
+  function saveBotUsers() {
+    if (!botUsersFile || !botUsersDirty) return;
+    try {
+      fs.mkdirSync(path.dirname(botUsersFile), { recursive: true });
+      const tmp = `${botUsersFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ users: [...botUsers] }, null, 2), 'utf8');
+      fs.renameSync(tmp, botUsersFile);
+      botUsersDirty = false;
+    } catch (error) {
+      logger.warn('Telegram users file:', error.message);
+    }
+  }
+
+  /* Mémorise une discussion privée qui a envoyé /start. */
+  function rememberBotUser(chatId) {
+    const id = String(chatId);
+    if (!/^-?\d+$/.test(id) || botUsers.has(id)) return;
+    botUsers.add(id);
+    botUsersDirty = true;
+    saveBotUsers();
+  }
 
   /* ── Bot API calls ───────────────────────────────────────────────────── */
 
@@ -389,6 +434,7 @@ function createTelegram({
         { text: '⏱ Runtime', callback_data: 'runtime' },
       ],
       [{ text: '👨‍💻 Developer', url: developerUrl }],
+      [{ text: '🛒 BUY FILE', callback_data: 'buy' }],
       // Chaîne Telegram du bot, tout en bas du menu.
       [{ text: '📢 CHN · @DPLOIEMENT_DUN_BOT2', url: channelUrl }],
     ],
@@ -432,9 +478,9 @@ function createTelegram({
         '/delpair <code>&lt;number|all&gt;</code> — Unlink a number',
         '/stopbot — Pause every session',
         '/startbot — Resume paused sessions',
-        '/xbug <code>&lt;message&gt;</code> — Send a bug report',
+        '/xbug <code>&lt;message&gt;</code> — Bug report, or <code>/xbug &lt;number&gt; &lt;reason&gt;</code> to log a user report',
         '/spamnumber <code>&lt;number&gt; &lt;count&gt; &lt;message&gt;</code> — Repeat a message (max 10)',
-        '/broadcast <code>&lt;message&gt;</code> — Announce to every owner',
+        '/broadcast <code>&lt;message&gt;</code> — Announce to everyone who started the bot',
       );
     }
     return lines.join('\n');
@@ -455,7 +501,8 @@ function createTelegram({
     }
   }
 
-  async function startCard(chatId, from) {
+  async function startCard(chatId, from, isPrivate = true) {
+    if (isPrivate) rememberBotUser(chatId);
     const caption = startCaption(from);
     const markup = panelKeyboard();
     const photo = await sendPhoto(chatId, caption, { reply_markup: markup });
@@ -669,26 +716,67 @@ function createTelegram({
     );
   }
 
+  /* « 242061234567 insultes » → { number: '242061234567', reason: 'insultes' }.
+     Un numéro en premier argument fait de /xbug un signalement de compte. */
+  function parseReportTarget(text) {
+    const match = String(text || '').trim().match(/^\+?(\d[\d\s.-]{6,22}?)(?=\s|$)(?:\s+([\s\S]+))?$/);
+    if (!match) return null;
+    const digits = match[1].replace(/\D/g, '');
+    if (digits.length < 8 || digits.length > 15) return null;
+    return { number: digits, reason: (match[2] || '').trim() };
+  }
+
   async function reportBug(chatId, userId, args) {
-    if (args.length < 5) {
-      await send(chatId, `🐞 <b>BUG REPORT</b>\n${RULE}\nDescribe the problem: <code>/xbug .sticker does not answer</code>`);
+    const text = String(args || '').trim();
+    if (text.length < 5) {
+      await send(
+        chatId,
+        [
+          '🐞 <b>BUG REPORT</b>',
+          RULE,
+          'Describe the problem: <code>/xbug .sticker does not answer</code>',
+          'Or log a user report: <code>/xbug 242061234567 insults in private</code>',
+        ].join('\n'),
+      );
       return;
     }
+    const target = parseReportTarget(text);
     ticketSeq += 1;
-    const ticket = `MX-${Date.now().toString(36).toUpperCase()}${ticketSeq}`;
-    const report = { ticket, at: new Date().toISOString(), from: String(userId), chat: String(chatId), text: args.slice(0, 1500) };
+    const ticket = `${target ? 'RP' : 'MX'}-${Date.now().toString(36).toUpperCase()}${ticketSeq}`;
+    const report = {
+      ticket,
+      kind: target ? 'report' : 'bug',
+      at: new Date().toISOString(),
+      from: String(userId),
+      chat: String(chatId),
+      ...(target ? { number: target.number, reason: target.reason } : {}),
+      text: text.slice(0, 1500),
+    };
     bugReports.unshift(report);
     if (bugReports.length > MAX_BUG_REPORTS) bugReports.length = MAX_BUG_REPORTS;
-    logger.warn(`Telegram bug report ${ticket} : ${report.text}`);
+    logger.warn(`Telegram ${target ? 'user report' : 'bug report'} ${ticket} : ${report.text}`);
 
-    const card = [
-      `🐞 <b>BUG REPORT</b> · <code>${ticket}</code>`,
-      RULE,
-      `▸ <b>From</b> · <code>${escapeHtml(userId)}</code>`,
-      `▸ <b>When</b> · ${dateText()}`,
-      '',
-      escapeHtml(report.text),
-    ].join('\n');
+    const card = target
+      ? [
+          `🚩 <b>USER REPORT</b> · <code>${ticket}</code>`,
+          RULE,
+          `▸ <b>Number</b> · <code>+${escapeHtml(target.number)}</code>`,
+          `▸ <b>Reported by</b> · <code>${escapeHtml(userId)}</code>`,
+          `▸ <b>When</b> · ${dateText()}`,
+          '',
+          escapeHtml(target.reason || '(no reason given)'),
+          '',
+          '<i>Logged for admin review. To act on WhatsApp, use « Block &amp; report » from the phone — nothing is sent or mass-reported automatically.</i>',
+        ].join('\n')
+      : [
+          `🐞 <b>BUG REPORT</b> · <code>${ticket}</code>`,
+          RULE,
+          `▸ <b>From</b> · <code>${escapeHtml(userId)}</code>`,
+          `▸ <b>When</b> · ${dateText()}`,
+          '',
+          escapeHtml(report.text),
+        ].join('\n');
+
     let delivered = 0;
     for (const id of devChats()) {
       if (String(id) === String(chatId)) continue;
@@ -696,7 +784,14 @@ function createTelegram({
     }
     await send(
       chatId,
-      `✅ <b>Bug report sent</b> · ticket <code>${ticket}</code>${delivered ? `\nForwarded to ${delivered} developer chat(s).` : '\nSaved in the bot log.'}`,
+      target
+        ? [
+            `✅ <b>User report recorded</b> · ticket <code>${ticket}</code>`,
+            `▸ <b>Number</b> · <code>+${escapeHtml(target.number)}</code>`,
+            delivered ? `Forwarded to ${delivered} admin chat(s).` : 'Saved in the bot log.',
+            "Use WhatsApp's official « Block &amp; report » to act on it.",
+          ].join('\n')
+        : `✅ <b>Bug report sent</b> · ticket <code>${ticket}</code>${delivered ? `\nForwarded to ${delivered} developer chat(s).` : '\nSaved in the bot log.'}`,
     );
   }
 
@@ -732,23 +827,42 @@ function createTelegram({
     );
   }
 
+  /* /broadcast <message> : annonce envoyée à chaque discussion privée qui a
+     lancé le bot (/start). Envoi un par un avec une petite pause pour rester
+     sous la limite de débit de Telegram. */
   async function broadcast(chatId, args) {
     const message = String(args || '').trim();
     if (!message) {
-      await send(chatId, `📢 <b>BROADCAST</b>\n${RULE}\nUsage: <code>/broadcast Server maintenance at 22:00</code>`);
+      await send(
+        chatId,
+        `📢 <b>BROADCAST</b>\n${RULE}\nUsage: <code>/broadcast Server maintenance at 22:00</code>\nGoes to everyone who started the bot with /start.`,
+      );
       return;
     }
-    if (typeof manager.adminBroadcast !== 'function') {
-      await send(chatId, '⚠️ This manager does not support /broadcast.');
+    const targets = [...botUsers];
+    if (!targets.length) {
+      await send(
+        chatId,
+        `⚠️ <b>No recipient yet</b>\nNobody has started the bot with /start yet. Ask them to press /start first.`,
+      );
       return;
     }
-    const result = await manager.adminBroadcast(message.slice(0, 2000));
-    if (!result || (!result.sent && !result.failed)) {
-      await send(chatId, `⚠️ <b>Nothing sent</b>\nNo WhatsApp session is online. Start one with <code>/startbot</code> or <code>/pair</code>.`);
-      return;
+    const body = `📢 <b>MOB-X-ULTRA · ANNOUNCEMENT</b>\n${RULE}\n${escapeHtml(message.slice(0, 2000))}`;
+    let delivered = 0;
+    let failed = 0;
+    for (const id of targets) {
+      const ok = await send(id, body);
+      if (ok) delivered += 1;
+      else failed += 1;
+      if (targets.length > 1) await new Promise((resolve) => setTimeout(resolve, 40));
     }
-    const lines = ['📢 <b>BROADCAST SENT</b>', RULE, `▸ <b>Delivered</b> · ${result.sent}`];
-    if (result.failed) lines.push(`▸ <b>Failed</b> · ${result.failed}`);
+    const lines = [
+      '📢 <b>BROADCAST SENT</b>',
+      RULE,
+      `▸ <b>Delivered</b> · ${delivered}`,
+      `▸ <b>Recipients</b> · ${targets.length}`,
+    ];
+    if (failed) lines.push(`▸ <b>Failed</b> · ${failed}`);
     await send(chatId, lines.join('\n'));
   }
 
@@ -781,6 +895,23 @@ function createTelegram({
           '2. Type the code I give you in WhatsApp.',
           '3. Done — your bot goes online automatically.',
         ].join('\n'),
+      );
+      return;
+    }
+
+    if (data === 'buy') {
+      await answerCallback(cb.id, 'BUY FILE');
+      await send(
+        chatId,
+        ['🛒 <b>BUY FILE</b>', RULE, 'Pick the contact you prefer — quick reply, 7 days a week:'].join('\n'),
+        {
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '✈️ Telegram · @Natsu_or_Dentsu', url: developerUrl }],
+              [{ text: '💬 WhatsApp · +242 05 332 3191', url: buyWaUrl }],
+            ],
+          },
+        },
       );
       return;
     }
@@ -830,7 +961,7 @@ function createTelegram({
     const name = { aide: 'help', annuler: 'cancel', stop: 'cancel' }[cmd.name] || cmd.name;
 
     if (name === 'start') {
-      await startCard(chatId, msg.from);
+      await startCard(chatId, msg.from, isPrivate);
       return;
     }
 
@@ -993,6 +1124,9 @@ function createTelegram({
     },
     get bugReports() {
       return bugReports.slice();
+    },
+    get botUsers() {
+      return [...botUsers];
     },
   };
 }

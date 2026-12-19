@@ -20,6 +20,7 @@ const { config } = require('./config');
 const { Store } = require('./store');
 const registry = require('./commands');
 const { welcomeText } = require('./menu');
+const { t: translate } = require('./i18n');
 const {
   sleep,
   cleanNumber,
@@ -875,7 +876,7 @@ class MobXBot extends EventEmitter {
     try {
       const { askAI } = require('./ai');
       const answer = await askAI(text, {
-        system: `Tu es ${this.store.botName}, un assistant WhatsApp amical et utile. Réponds en français, en 4 lignes maximum, sans markdown.`,
+        system: translate(this.store.lang, 'ai.system', { botName: this.store.botName }),
         timeout: 45000,
       });
       if (answer) await this.sendMessage(chat, { text: String(answer).slice(0, 1500) }, msg);
@@ -1051,6 +1052,8 @@ class MobXBot extends EventEmitter {
     if (!body) return;
     const [first, ...restParts] = body.split(/\s+/);
     const commandName = first.toLowerCase();
+    // Langue relue à chaque réponse : `.lang en` agit immédiatement.
+    const tr = (key, vars) => translate(this.store.lang, key, vars);
     const cmd = registry.get(commandName);
     if (!cmd) {
       // Commande personnalisée (.addcmd / .setcmd) : simple texte de réponse.
@@ -1060,7 +1063,7 @@ class MobXBot extends EventEmitter {
         return;
       }
       if (!isGroup) {
-        await this.sendMessage(chat, { text: `❓ Commande inconnue : *${prefix}${commandName}*\nTape ${prefix}menu pour voir la liste.` }, msg);
+        await this.sendMessage(chat, { text: tr('cmd.unknown', { prefix, cmd: commandName }) }, msg);
       }
       return;
     }
@@ -1075,26 +1078,26 @@ class MobXBot extends EventEmitter {
     if (settings.mode === 'self' && !isOwner) return;
 
     if (cmd.ownerOnly && !isOwner) {
-      await this.sendMessage(chat, { text: '⛔ Commande réservée au propriétaire du bot.' }, msg);
+      await this.sendMessage(chat, { text: tr('perm.owner') }, msg);
       return;
     }
     if (cmd.groupOnly && !isGroup) {
-      await this.sendMessage(chat, { text: '👥 Cette commande s\'utilise uniquement dans un groupe.' }, msg);
+      await this.sendMessage(chat, { text: tr('perm.groupOnly') }, msg);
       return;
     }
 
     if (isGroup && (cmd.adminOnly || cmd.botAdminOnly)) {
       const metaNow = await getGroupMeta();
       if (!metaNow) {
-        await this.sendMessage(chat, { text: '❌ Impossible de lire les informations du groupe.' }, msg);
+        await this.sendMessage(chat, { text: tr('group.noMeta') }, msg);
         return;
       }
       if (cmd.adminOnly && !this.senderIsAdmin(metaNow, senderIds)) {
-        await this.sendMessage(chat, { text: '⛔ Commande réservée aux administrateurs du groupe.' }, msg);
+        await this.sendMessage(chat, { text: tr('perm.groupAdmin') }, msg);
         return;
       }
       if (cmd.botAdminOnly && !this.botIsAdmin(metaNow)) {
-        await this.sendMessage(chat, { text: '🤖 Je dois être administrateur du groupe pour faire ça.' }, msg);
+        await this.sendMessage(chat, { text: tr('perm.botAdmin') }, msg);
         return;
       }
     }
@@ -1130,7 +1133,7 @@ class MobXBot extends EventEmitter {
       await this.maybeReact(chat, msg, isGroup);
     } catch (error) {
       this.logger.error(`Commande ${commandName} :`, error.message);
-      await this.sendMessage(chat, { text: `💥 Erreur dans *${prefix}${commandName}* : ${error.message}` }, msg).catch(() => {});
+      await this.sendMessage(chat, { text: tr('err.command', { prefix, cmd: commandName, error: error.message }) }, msg).catch(() => {});
     } finally {
       if (typing) {
         setTimeout(() => {
@@ -1224,6 +1227,8 @@ class MobXBot extends EventEmitter {
       isOwner,
       prefix: settings.prefix,
       log: (...a) => bot.logger.info(...a),
+      // Traduction de la commande dans la langue courante du bot.
+      t: (key, vars) => translate(bot.store.lang, key, vars),
       reply,
       replyWithMentions: (message, mentions) =>
         sock
@@ -1366,7 +1371,7 @@ class MobXBot extends EventEmitter {
       }
     }
     if (this.store.getCfg('autostatus')) {
-      const text = `✅ ${this.store.botName} est en ligne`;
+      const text = translate(this.store.lang, 'autostatus.online', { botName: this.store.botName });
       const list = (this.store.getCfg('statusList', []) || []).map((n) => `${n}@s.whatsapp.net`);
       await sock
         .sendMessage('status@broadcast', { text }, list.length ? { statusJidList: list } : undefined)
@@ -1415,6 +1420,7 @@ class MobXBot extends EventEmitter {
       prefix: this.store.prefix,
       mode: this.store.mode,
       total: registry.all.length,
+      lang: this.store.lang,
     });
     const sent = await sock.sendMessage(jid, { text: caption });
     this.track(sent);

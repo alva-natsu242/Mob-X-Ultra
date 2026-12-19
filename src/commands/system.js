@@ -40,9 +40,9 @@ module.exports = [
     aliases: ['latence'],
     run: async (ctx) => {
       const started = Date.now();
-      const sent = await ctx.reply('🏓 Pong…');
+      const sent = await ctx.reply(ctx.t('ping.pending'));
       const ms = Date.now() - started;
-      const text = `🏓 *Pong !*\n▸ Latence : ${ms} ms\n▸ Uptime : ${formatUptime(process.uptime())}`;
+      const text = ctx.t('ping.result', { ms, uptime: formatUptime(process.uptime()) });
       if (sent?.key) {
         try {
           await ctx.sock.sendMessage(ctx.chat, { text, edit: sent.key });
@@ -63,13 +63,13 @@ module.exports = [
     run: async (ctx) => {
       const mem = process.memoryUsage();
       return ctx.reply(
-        [
-          '⏱️ *RUNTIME*',
-          `▸ Bot : ${formatUptime(process.uptime())}`,
-          `▸ Serveur : ${formatUptime(os.uptime())}`,
-          `▸ Mémoire : ${formatBytes(mem.rss)} (heap ${formatBytes(mem.heapUsed)})`,
-          `▸ Node : ${process.version}`,
-        ].join('\n'),
+        ctx.t('runtime.result', {
+          bot: formatUptime(process.uptime()),
+          server: formatUptime(os.uptime()),
+          mem: formatBytes(mem.rss),
+          heap: formatBytes(mem.heapUsed),
+          node: process.version,
+        }),
       );
     },
   },
@@ -81,8 +81,12 @@ module.exports = [
     usage: 'uptime',
     run: async (ctx) => {
       const startedAt = ctx.bot.startedAt || new Date(Date.now() - process.uptime() * 1000);
+      const locale = ctx.bot?.store?.lang === 'en' ? 'en-GB' : 'fr-FR';
       return ctx.reply(
-        `🕒 *Uptime*\n▸ Processus : ${formatUptime(process.uptime())}\n▸ Démarré le : ${new Date(startedAt).toLocaleString('fr-FR')}`,
+        ctx.t('uptime.result', {
+          up: formatUptime(process.uptime()),
+          at: new Date(startedAt).toLocaleString(locale),
+        }),
       );
     },
   },
@@ -97,20 +101,18 @@ module.exports = [
       const bot = ctx.bot;
       const user = ctx.sock.user || {};
       return ctx.reply(
-        [
-          '🤖 *BOTINFO*',
-          `▸ Nom : ${ctx.settings.botName}`,
-          `▸ Version : ${config.menuVersion}`,
-          `▸ Owner : ${bot.ownerName()}`,
-          `▸ Préfixe : ${ctx.prefix}`,
-          `▸ Mode : ${ctx.settings.mode}`,
-          `▸ Langue : ${bot.store.lang}`,
-          `▸ Commandes : ${registry().all.length}`,
-          `▸ Numéro : ${user.id ? `+${jidUser(user.id)}` : '—'}`,
-          `▸ Runtime : ${formatUptime(bot.connected ? process.uptime() : 0)}`,
-          '━━━━━━━━━━━━━━━━━',
-          `Dev : ${config.dev}`,
-        ].join('\n'),
+        ctx.t('botinfo.result', {
+          name: ctx.settings.botName,
+          version: config.menuVersion,
+          owner: bot.ownerName(),
+          prefix: ctx.prefix,
+          mode: ctx.settings.mode,
+          lang: bot.store.lang,
+          count: registry().all.length,
+          number: user.id ? `+${jidUser(user.id)}` : '—',
+          runtime: formatUptime(bot.connected ? process.uptime() : 0),
+          dev: config.dev,
+        }),
       );
     },
   },
@@ -237,12 +239,12 @@ module.exports = [
     run: async (ctx) => {
       const wanted = (ctx.args[0] || '').toLowerCase();
       if (!['fr', 'en'].includes(wanted)) {
-        return ctx.reply(`🗣️ Langue actuelle : *${ctx.bot.store.lang}*\nUsage : ${ctx.prefix}lang fr|en`);
+        return ctx.reply(ctx.t('lang.current', { lang: ctx.bot.store.lang, prefix: ctx.prefix }));
       }
+      // La langue change tout de suite : la confirmation et les réponses
+      // suivantes (ctx.t relit store.lang) sont dans la nouvelle langue.
       ctx.bot.store.lang = wanted;
-      return ctx.reply(
-        wanted === 'en' ? '🗣️ Bot language set to *English*.' : '🗣️ Langue du bot réglée sur *français*.',
-      );
+      return ctx.reply(ctx.t('lang.set', { lang: ctx.t(`lang.names.${wanted}`) }));
     },
   },
   {

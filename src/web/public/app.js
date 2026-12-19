@@ -362,6 +362,41 @@
 
   copyBtn.addEventListener('click', copyCode);
 
+  /* ── fenêtres BUY FILE et Support ─────────────────────────────────────── */
+
+  const dialog = $('dialog');
+  const dialogTitle = $('dialog-title');
+  const dialogBuy = $('dialog-buy');
+  const dialogSupport = $('dialog-support');
+  const dialogClose = $('dialog-close');
+  const DIALOG_TITLES = { buy: '🛒 BUY FILE', support: 'Support' };
+
+  function openDialog(kind) {
+    if (!dialog || typeof dialog.showModal !== 'function') return;
+    const key = kind === 'support' ? 'support' : 'buy';
+    dialogTitle.textContent = DIALOG_TITLES[key];
+    dialogBuy.hidden = key !== 'buy';
+    dialogSupport.hidden = key !== 'support';
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector('.sheet-body:not([hidden]) a')?.focus({ preventScroll: true });
+  }
+
+  function closeDialog() {
+    if (dialog && dialog.open) dialog.close();
+  }
+
+  for (const trigger of document.querySelectorAll('[data-dialog]')) {
+    trigger.addEventListener('click', () => openDialog(trigger.dataset.dialog));
+  }
+
+  if (dialog) {
+    dialogClose.addEventListener('click', closeDialog);
+    // Clic sur le fond assombri (hors de la fiche) : on ferme.
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) closeDialog();
+    });
+  }
+
   /* ── démarrage ────────────────────────────────────────────────────────── */
 
   numberInput.value = localNumber;

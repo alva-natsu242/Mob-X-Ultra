@@ -21,6 +21,7 @@
 */
 
 const { config } = require('./config');
+const { t } = require('./i18n');
 
 const CATEGORIES = {
   system: { key: 'system', title: '𝗦𝘆𝘀𝘁𝗲𝗺', hint: 'Commandes de base du bot' },
@@ -66,21 +67,8 @@ function mainMenu({ prefix, botName, ownerName, userLabel, runtime, version, sec
 }
 
 /* Message de bienvenue envoyé au propriétaire quand la session se connecte. */
-function welcomeText({ botName, ownerLabel, prefix, mode, total }) {
-  return [
-    `✅ *${botName} est en ligne !*`,
-    '',
-    '╔═════════════════╗',
-    '   ✦  M O B - X - U L T R A  ✦',
-    '╚═════════════════╝',
-    '',
-    `▸ Bot      : ${botName}`,
-    `▸ Owner    : ${ownerLabel}`,
-    `▸ Préfixe  : ${prefix}`,
-    `▸ Mode     : ${mode}`,
-    `▸ Commandes: ${total}`,
-    '━━━━━━━━━━━━━━━━━',
-  ].join('\n');
+function welcomeText({ botName, ownerLabel, prefix, mode, total, lang = 'fr' }) {
+  return t(lang, 'welcome.body', { botName, ownerLabel, prefix, mode, total });
 }
 
 module.exports = { CATEGORIES, ORDER, mainMenu, listBlock, welcomeText };

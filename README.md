@@ -22,6 +22,9 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
 - **Jusqu'à 100 sessions** : chaque numéro lié a sa propre session (réglages, groupes,
   propriétaires, rapports) et son dossier `data/sessions/<numéro>/`. Sur le site, le bouton
   « Jumeler un autre numéro » relance simplement le formulaire.
+- **Site blanc + bleu** : barre du haut avec Accueil, Support, CHN et 🛒 BUY FILE (fenêtre avec
+  les deux contacts : Telegram `t.me/Natsu_or_Dentsu` et WhatsApp `+242 05 332 3191`), emblème
+  et logo animés, bandeau défilant, pied de page « made with ❤️ By Alva'sDev 🇨🇬 ».
 - **Chaîne et groupe** : le site porte un bouton « Suivre la chaîne WhatsApp » (logo officiel)
   vers la chaîne Mob-X-Ultra ; à chaque connexion, le bot suit automatiquement les 2 chaînes
   officielles et rejoint le groupe officiel (une seule fois par session, voir plus bas).
@@ -110,6 +113,11 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
    | `MAX_SESSIONS` | `100` | Nombre maximal de numéros liés simultanément (100 par défaut) |
    | `TELEGRAM_BOT_TOKEN` | `123456:ABC…` | Jeton BotFather : active le jumelage par Telegram (`/pair`) |
    | `TELEGRAM_BOT_URL` | `https://t.me/MonBot` | Lien du bot Telegram affiché dans les journaux (déduit de `getMe` sinon) |
+   | `TELEGRAM_ADMIN_IDS` | `8316170511,6405611529` | Ids Telegram admins (défaut : les deux comptes propriétaires) |
+   | `TELEGRAM_DEV_URL` | `https://t.me/Natsu_or_Dentsu` | Compte développeur (`/writedev`, bouton BUY FILE) |
+   | `TELEGRAM_DEV_CHAT_ID` | `123456789` | Salon qui reçoit `/writedev` et `/xbug` si aucun admin n'est listé |
+   | `TELEGRAM_CHANNEL_URL` | `https://t.me/DPLOIEMENT_DUN_BOT2` | Chaîne Telegram (bouton « CHN » en bas du menu `/start`) |
+   | `BUY_WHATSAPP_URL` | `https://wa.me/242053323191` | Contact WhatsApp du bouton « 🛒 BUY FILE » (site et bot Telegram) |
    | `AUTO_JOIN_CHANNELS` | `120363…@newsletter,…` | Chaînes suivies à la connexion (vide = désactivé ; défaut : les 2 chaînes officielles) |
    | `AUTO_JOIN_GROUP` | `https://chat.whatsapp.com/…` | Groupe rejoint à la connexion, lien ou code (vide = désactivé ; défaut : groupe officiel) |
 
@@ -205,6 +213,17 @@ moi-même » : ces messages arrivent avec `fromMe = true`, le bot les reconnaît
 
 `/writedev` and `/xbug` go to the admin chats; the developer account is `https://t.me/Natsu_or_Dentsu`
 (`TELEGRAM_DEV_URL`). `/spamnumber` is capped at 10 sends.
+
+- The `/start` menu ends with a **🛒 BUY FILE** button (Telegram `t.me/Natsu_or_Dentsu` + WhatsApp
+  `+242 05 332 3191`) and a **📢 CHN · @DPLOIEMENT_DUN_BOT2** button.
+- `/broadcast <message>` sends the announcement to every private chat that started the bot with
+  `/start` (stored in `data/telegram-users.json`, so it survives restarts).
+- `/xbug <message>` is a bug report. `/xbug <number> <reason>` logs a **user report** for the
+  admins (ticket `RP-…`): it sends nothing to the reported number. To act on a report, use
+  WhatsApp's own **Block & report** from the phone — the bot never mass-reports or auto-bans.
+
+The WhatsApp bot replies in French or English: `.lang en` / `.lang fr` switches the language
+immediately (replies, permission errors, welcome message, `.ping`, `.runtime`, `.botinfo`…).
 
 ## Développement local
 

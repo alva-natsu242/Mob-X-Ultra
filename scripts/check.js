@@ -166,6 +166,134 @@ async function main() {
   ].join('\n');
   assert(welcome === expectedWelcome, 'message de bienvenue au format demandé');
 
+  /* 3b. Langue : .lang fr|en traduit les réponses en temps réel --------- */
+  section('Langue (i18n)');
+  const i18n = require('../src/i18n');
+  const fullVars = {
+    prefix: '.', cmd: 'x', error: 'boom', bot: 'b', server: 's', mem: 'm', heap: 'h', node: 'n',
+    name: 'n', version: '2', owner: 'o', mode: 'public', lang: 'fr', count: 1, number: '—',
+    runtime: '0s', dev: 'd', up: 'u', at: 'a', botName: 'B', ownerLabel: 'O', total: 1, ms: 1, uptime: 'u',
+  };
+  assert(
+    i18n.LANGS.join(',') === 'fr,en' && i18n.normalizeLang('en') === 'en' && i18n.normalizeLang('zz') === 'fr',
+    'i18n : langues fr et en (toute autre valeur → fr)',
+  );
+  const frKeys = Object.keys(i18n.DICTS.fr);
+  assert(
+    frKeys.length >= 14 && frKeys.every((key) => i18n.has(key)) && Object.keys(i18n.DICTS.en).length === frKeys.length,
+    'i18n : chaque clé existe en français et en anglais',
+  );
+  assert(
+    i18n.t('fr', 'cmd.unknown', { prefix: '.', cmd: 'foo' }) === '❓ Commande inconnue : *.foo*\nTape .menu pour voir la liste.' &&
+      i18n.t('en', 'cmd.unknown', { prefix: '.', cmd: 'foo' }) === '❓ Unknown command: *.foo*\nType .menu to see the list.' &&
+      i18n.t('en', 'ping.result', { ms: 12, uptime: '1s' }) === '🏓 *Pong!*\n▸ Latency: 12 ms\n▸ Uptime: 1s' &&
+      i18n.t('fr', 'cle.absente') === 'cle.absente',
+    'i18n : t(lang, clé, vars) traduit, remplace les variables et retombe sur la clé',
+  );
+  assert(
+    ['perm.owner', 'perm.groupOnly', 'perm.groupAdmin', 'perm.botAdmin', 'err.command', 'lang.current', 'runtime.result', 'botinfo.result', 'uptime.result', 'welcome.body', 'ai.system', 'autostatus.online'].every((key) => {
+        const fr = i18n.t('fr', key, fullVars);
+        const en = i18n.t('en', key, fullVars);
+        return fr !== en && !/[{}]/.test(fr) && !/[{}]/.test(en);
+      }),
+    'i18n : les messages clés diffèrent en anglais et toutes les variables sont remplacées',
+  );
+
+  // .lang : la confirmation et les réponses suivantes changent tout de suite.
+  const langCmd = registry.get('lang');
+  const langState = { lang: 'fr' };
+  const langSent = [];
+  const langCtx = (args) => ({
+    prefix: '.',
+    args,
+    bot: { store: langState },
+    t: (key, vars) => i18n.t(langState.lang, key, vars),
+    reply: async (text) => {
+      langSent.push(text);
+      return null;
+    },
+  });
+  const liveT = (key, vars) => i18n.t(langState.lang, key, vars);
+  await langCmd.run(langCtx([]));
+  assert(langSent.at(-1) === '🗣️ Langue actuelle : *fr*\nUsage : .lang fr|en', 'i18n : .lang sans argument → langue actuelle en français');
+  assert(/Commande inconnue/.test(liveT('cmd.unknown', { prefix: '.', cmd: 'zzz' })), 'i18n : commande inconnue en français par défaut');
+  await langCmd.run(langCtx(['en']));
+  assert(
+    langState.lang === 'en' && langSent.at(-1) === '🗣️ Bot language set to *English*.',
+    'i18n : .lang en → confirmation immédiate en anglais',
+  );
+  assert(/Unknown command/.test(liveT('cmd.unknown', { prefix: '.', cmd: 'zzz' })), 'i18n : les messages suivants passent en anglais (temps réel)');
+  await langCmd.run(langCtx([]));
+  assert(
+    langSent.at(-1) === '🗣️ Current language: *en*\nUsage: .lang fr|en',
+    'i18n : .lang (sans argument) répond en anglais après .lang en',
+  );
+  await langCmd.run(langCtx(['fr']));
+  assert(
+    langState.lang === 'fr' && langSent.at(-1) === '🗣️ Langue du bot réglée sur *français*.' && /Commande inconnue/.test(liveT('cmd.unknown', { prefix: '.', cmd: 'zzz' })),
+    'i18n : .lang fr → retour au français immédiat',
+  );
+  await langCmd.run(langCtx(['de']));
+  assert(/Langue actuelle/.test(langSent.at(-1)) && langState.lang === 'fr', 'i18n : langue inconnue refusée (reste en français)');
+
+  // Commandes système : .ping, .runtime, .botinfo suivent la langue.
+  langState.lang = 'en';
+  const pingOut = [];
+  await registry.get('ping').run({
+    t: (key, vars) => i18n.t(langState.lang, key, vars),
+    reply: async (text) => {
+      pingOut.push(text);
+      return null;
+    },
+  });
+  assert(
+    pingOut.includes('🏓 Pong…') && /🏓 \*Pong!\*\n▸ Latency: \d+ ms\n▸ Uptime: /.test(pingOut.at(-1) || ''),
+    'i18n : .ping répond en anglais quand lang=en',
+  );
+  const runtimeOut = [];
+  await registry.get('runtime').run({
+    t: (key, vars) => i18n.t(langState.lang, key, vars),
+    reply: async (text) => runtimeOut.push(text),
+  });
+  assert(/▸ Server: /.test(runtimeOut[0]) && /▸ Memory: /.test(runtimeOut[0]) && !/Serveur|Mémoire/.test(runtimeOut[0]), 'i18n : .runtime en anglais');
+  const botinfoOut = [];
+  await registry.get('botinfo').run({
+    prefix: '.',
+    settings: { botName: 'Mob-X-Ultra', mode: 'public' },
+    bot: { store: { get lang() { return langState.lang; } }, ownerName: () => 'natsu', connected: true },
+    sock: { user: { id: '242061234567:1@s.whatsapp.net' } },
+    t: (key, vars) => i18n.t(langState.lang, key, vars),
+    reply: async (text) => botinfoOut.push(text),
+  });
+  assert(
+    /▸ Language: en/.test(botinfoOut[0]) && /▸ Name: Mob-X-Ultra/.test(botinfoOut[0]) && new RegExp(`▸ Commands: ${registry.all.length}`).test(botinfoOut[0]),
+    'i18n : .botinfo en anglais',
+  );
+  langState.lang = 'fr';
+  const pingFr = [];
+  await registry.get('ping').run({
+    t: (key, vars) => i18n.t(langState.lang, key, vars),
+    reply: async (text) => {
+      pingFr.push(text);
+      return null;
+    },
+  });
+  assert(/▸ Latence : \d+ ms/.test(pingFr.at(-1) || ''), 'i18n : .ping revient en français après .lang fr');
+
+  const welcomeEn = welcomeText({ botName: 'Mob-X-Ultra', ownerLabel: 'Alva', prefix: '.', mode: 'public', total: registry.all.length, lang: 'en' });
+  assert(
+    welcomeEn.includes('✅ *Mob-X-Ultra is online!*') && welcomeEn.includes(`▸ Commands : ${registry.all.length}`) && welcomeEn.includes('▸ Prefix   : .'),
+    'i18n : message de bienvenue en anglais',
+  );
+  const botSrcI18n = fs.readFileSync(path.join(ROOT, 'src/bot.js'), 'utf8');
+  assert(
+    ["tr('cmd.unknown'", "tr('perm.owner'", "tr('perm.groupOnly'", "tr('perm.groupAdmin'", "tr('perm.botAdmin'", "tr('err.command'", 'translate(bot.store.lang, key, vars)', 'translate(this.store.lang, key, vars)'].every((snippet) => botSrcI18n.includes(snippet)) &&
+      !botSrcI18n.includes('Commande réservée au propriétaire du bot') &&
+      !botSrcI18n.includes('Commande inconnue :') &&
+      !botSrcI18n.includes('Je dois être administrateur du groupe'),
+    'bot.js : erreurs, permissions et boucles relisent store.lang à chaque réponse (tr / ctx.t)',
+  );
+
   /* 4. Utilitaires ------------------------------------------------------ */
   section('Utilitaires');
   assert(utils.calc('(12 + 5) * 3') === 51, 'calc : (12 + 5) * 3 = 51');
@@ -511,6 +639,56 @@ async function main() {
     'site : vues formulaire, code et connecté avec « Jumeler un autre numéro »',
   );
 
+  /* Nouveau design : blanc + bleu, barre du haut, BUY FILE / Support, footer. */
+  const buyHtml = (html.match(/id="dialog-buy"[\s\S]*?<\/div>/) || [''])[0];
+  const supportHtml = (html.match(/id="dialog-support"[\s\S]*?<\/div>/) || [''])[0];
+  const navHtml = (html.match(/<nav[\s\S]*?<\/nav>/) || [''])[0];
+  assert(
+    html.includes('content="#ffffff"') && /--white:\s*#ffffff/i.test(css) && /--blue:\s*#1240d6/i.test(css) && !/#071c24|#0c2a34|#1fa79a/i.test(css),
+    'site : thème blanc + bleu (palette claire, plus aucun ancien fond sombre)',
+  );
+  assert(
+    ['Accueil', 'Support', 'CHN', 'BUY FILE'].every((label) => navHtml.includes(`<span>${label}</span>`)) &&
+      /class="nav-btn nav-buy"/.test(navHtml) &&
+      /href="https:\/\/whatsapp\.com\/channel\//.test(navHtml),
+    'site : barre du haut avec Accueil, Support, CHN et 🛒 BUY FILE',
+  );
+  assert(
+    buyHtml.includes('href="https://t.me/Natsu_or_Dentsu"') &&
+      buyHtml.includes('t.me/Natsu_or_Dentsu') &&
+      buyHtml.includes('href="https://wa.me/242053323191"') &&
+      buyHtml.includes('+242 05 332 3191'),
+    'site : 🛒 BUY FILE affiche les deux contacts (Telegram t.me/Natsu_or_Dentsu + WhatsApp 242053323191)',
+  );
+  assert(
+    supportHtml.includes('https://wa.me/242053323191') &&
+      supportHtml.includes('https://t.me/Natsu_or_Dentsu') &&
+      html.includes('data-dialog="support"'),
+    'site : fenêtre Support avec WhatsApp, Telegram et le bouton Support',
+  );
+  assert(
+    /class="footer-love"/.test(html) && html.includes('made with') && html.includes("By Alva'sDev") && html.includes('🇨🇬'),
+    "site : pied de page « made with ❤️ By Alva'sDev 🇨🇬 »",
+  );
+  assert(
+    html.includes('<dialog') && html.includes('id="dialog"') && html.includes('id="dialog-close"') &&
+      appJs.includes("'[data-dialog]'") && appJs.includes('showModal') && appJs.includes("'dialog-buy'") && appJs.includes("'dialog-support'"),
+    'app.js : ouvre les fenêtres BUY FILE / Support avec showModal et gère la fermeture',
+  );
+  assert(
+    /\.brand-mark[\s\S]{0,200}?animation:/.test(css) &&
+      /\.emblem-mark[\s\S]{0,220}?animation:/.test(css) &&
+      /\.emblem-orbit-a[\s\S]{0,80}?animation:/.test(css) &&
+      /@keyframes spin/.test(css) &&
+      /@keyframes marquee/.test(css) &&
+      /prefers-reduced-motion/.test(css),
+    'style : logos animés (marque, emblème, orbites, bandeau) et respect de prefers-reduced-motion',
+  );
+  assert(
+    /\.nav\s*\{[\s\S]*?grid-template-columns: repeat\(2/.test(css) && /\.layout\s*\{[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/.test(css),
+    'style : responsive (barre du haut en grille sur mobile, une colonne)',
+  );
+
   /* 7. Communauté : chaînes suivies + groupe rejoint -------------------- */
   section('Chaînes et groupe');
   const { parseChannels, parseInviteCode } = require('../src/config');
@@ -711,6 +889,7 @@ async function main() {
     apiBase: 'https://tg.test',
     fetchImpl: fakeFetch,
     adminIds: ['90001'],
+    usersFile: '',
   });
   const sentTo = (chatId) => tgCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === chatId).map((c) => c.payload.text);
   const photosTo = (chatId) => tgCalls.filter((c) => c.method === 'sendPhoto' && String(c.payload.chat_id) === String(chatId));
@@ -738,9 +917,23 @@ async function main() {
       /"text":"📢 CHN · @DPLOIEMENT_DUN_BOT2","url":"https:\/\/t\.me\/DPLOIEMENT_DUN_BOT2"/.test(startMarkup),
       'Telegram : bouton « CHN » (@DPLOIEMENT_DUN_BOT2) en bas du menu /start',
     );
+    assert(
+      /"text":"🛒 BUY FILE","callback_data":"buy"/.test(startMarkup) &&
+        startMarkup.indexOf('BUY FILE') < startMarkup.indexOf('DPLOIEMENT_DUN_BOT2'),
+      'Telegram : bouton « 🛒 BUY FILE » dans le menu /start (au-dessus de CHN)',
+    );
 
     await tgBot.handleUpdate(tgMsg(10, 10, '/start', 'private', { is_bot: true }));
     assert(photosTo(10).length === 1 && sentTo(10).length === 0 && paired.length === 0, 'Telegram : messages des bots ignorés');
+
+    // D'autres utilisateurs lancent /start : ils recevront /broadcast.
+    await tgBot.handleUpdate(tgMsg(20, 20, '/start'));
+    await tgBot.handleUpdate(tgMsg(30, 30, '/start'));
+    await tgBot.handleUpdate(tgMsg(50, 50, '/start', 'group'));
+    assert(
+      tgBot.botUsers.join(',') === '10,20,30',
+      'Telegram : /start en privé mémorise l\'utilisateur pour /broadcast (pas les groupes)',
+    );
 
     // /help : commandes publiques pour tous, bloc admin seulement pour les admins.
     await tgBot.handleUpdate(tgMsg(10, 10, '/help'));
@@ -829,22 +1022,79 @@ async function main() {
     assert(/Bug report sent/.test(lastTo(90001)) && /ticket <code>MX-/.test(lastTo(90001)), 'Telegram : /xbug enregistre un rapport de bug');
     assert(tgBot.bugReports.length === 1 && /\.sticker/.test(tgBot.bugReports[0].text), 'Telegram : /xbug garde le rapport');
 
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/xbug 242069999111 insultes en privé'));
+    assert(
+      /User report recorded/.test(lastTo(90001)) && /ticket <code>RP-/.test(lastTo(90001)) && /\+242069999111/.test(lastTo(90001)),
+      'Telegram : /xbug <numéro> <raison> consigne un signalement',
+    );
+    assert(
+      tgBot.bugReports[0].kind === 'report' &&
+        tgBot.bugReports[0].number === '242069999111' &&
+        /insultes/.test(tgBot.bugReports[0].reason),
+      'Telegram : le signalement garde le numéro et la raison',
+    );
+    assert(
+      !adminCalls.some((c) => c[0] === 'send' && c[1] === '242069999111'),
+      'Telegram : /xbug <numéro> ne déclenche aucun envoi WhatsApp automatique',
+    );
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/xbug'));
+    assert(/BUG REPORT/.test(lastTo(90001)) && /\/xbug 242061234567/.test(lastTo(90001)), 'Telegram : /xbug sans texte → aide (bug ou signalement)');
+
     await tgBot.handleUpdate(tgMsg(90001, 90001, '/spamnumber 242061234567 3 Bonjour 👋'));
     assert(adminCalls.some((c) => c[0] === 'send' && c[1] === '242061234567' && c[2] === 'Bonjour 👋' && c[3] === 3) && /MESSAGE SENT/.test(lastTo(90001)) && /3×/.test(lastTo(90001)), 'Telegram : /spamnumber envoie N fois à un numéro');
     await tgBot.handleUpdate(tgMsg(90001, 90001, '/spamnumber 242061234567 99 trop'));
     assert(/SPAM NUMBER/.test(lastTo(90001)) && /Usage/.test(lastTo(90001)), 'Telegram : /spamnumber refuse plus de 10 envois');
 
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/broadcast'));
+    assert(/Usage/.test(lastTo(90001)) && /\/start/.test(lastTo(90001)), 'Telegram : /broadcast sans texte → aide');
+    const beforeBroadcast = Object.fromEntries([10, 20, 30].map((id) => [id, sentTo(id).length]));
     await tgBot.handleUpdate(tgMsg(90001, 90001, '/broadcast Maintenance à 22h'));
-    assert(adminCalls.some((c) => c[0] === 'broadcast' && c[1] === 'Maintenance à 22h') && /BROADCAST SENT/.test(lastTo(90001)) && /1/.test(lastTo(90001)), 'Telegram : /broadcast envoie aux propriétaires');
+    const fresh = (id) => sentTo(id).slice(beforeBroadcast[id]);
+    assert(
+      [10, 20, 30].every((id) => fresh(id).some((t) => /ANNOUNCEMENT/.test(t) && /Maintenance à 22h/.test(t))),
+      'Telegram : /broadcast envoie le message à tous ceux qui ont lancé /start',
+    );
+    assert(
+      /BROADCAST SENT/.test(lastTo(90001)) && /Delivered<\/b> · 3/.test(lastTo(90001)) && /Recipients<\/b> · 3/.test(lastTo(90001)),
+      'Telegram : /broadcast confirme le nombre de destinataires',
+    );
+    assert(!adminCalls.some((c) => c[0] === 'broadcast'), 'Telegram : /broadcast n\'envoie plus sur WhatsApp');
 
     // Boutons inline : callback_query.
     await tgBot.handleUpdate({ callback_query: { id: 'cb1', data: 'howto', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
     assert(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'cb1') && /LINK A WHATSAPP NUMBER/.test(lastTo(10)), 'Telegram : bouton « Link a number » → étapes de jumelage');
+    await tgBot.handleUpdate({ callback_query: { id: 'cb3', data: 'buy', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
+    const buyMarkup = JSON.stringify(tgCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === 10).at(-1)?.payload.reply_markup || {});
+    assert(
+      /BUY FILE/.test(lastTo(10)) &&
+        /"url":"https:\/\/t\.me\/Natsu_or_Dentsu"/.test(buyMarkup) &&
+        /"url":"https:\/\/wa\.me\/242053323191"/.test(buyMarkup),
+      'Telegram : bouton BUY FILE → contacts Telegram (t.me/Natsu_or_Dentsu) et WhatsApp (242053323191)',
+    );
     await tgBot.handleUpdate({ callback_query: { id: 'cb2', data: 'ping', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
     assert(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'cb2' && /Pong/.test(c.payload.text || '')), 'Telegram : bouton « Ping » → popup Pong');
   } finally {
     tgBot.stop();
   }
+
+  // La liste des /start est enregistrée sur disque (survit au redémarrage).
+  const tgUsersFile = path.join(os.tmpdir(), `mx-tg-users-${process.pid}.json`);
+  fs.rmSync(tgUsersFile, { force: true });
+  const tgUsersFetch = async (url) => {
+    const method = String(url).split('/').pop();
+    const body = method === 'sendPhoto' ? { ok: false, description: 'no photo' } : { ok: true, result: { message_id: 1 } };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  };
+  const tgUsersOpts = { manager: tgManager, logger, token: '123:TEST', apiBase: 'https://tg.test', fetchImpl: tgUsersFetch, adminIds: ['90001'], usersFile: tgUsersFile };
+  const tgStore1 = createTelegram(tgUsersOpts);
+  await tgStore1.handleUpdate(tgMsg(77, 77, '/start'));
+  assert(
+    JSON.parse(fs.readFileSync(tgUsersFile, 'utf8')).users.includes('77'),
+    'Telegram : les utilisateurs /start sont enregistrés dans telegram-users.json',
+  );
+  const tgStore2 = createTelegram(tgUsersOpts);
+  assert(tgStore2.botUsers.includes('77'), 'Telegram : la liste des utilisateurs /start survit au redémarrage');
+  fs.rmSync(tgUsersFile, { force: true });
 
   /* 9. API du site : minimale (aucune session exposée) ------------------- */
   section('API du site');
