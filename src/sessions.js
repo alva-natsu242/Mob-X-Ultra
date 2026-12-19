@@ -362,6 +362,113 @@ class SessionManager {
     throw httpError('Action inconnue.', 400);
   }
 
+  /* ── administration (bot Telegram, identifiants administrateurs) ─────── */
+
+  findLinked(rawNumber) {
+    const digits = cleanNumber(rawNumber);
+    const sid = digits ? this.byNumber.get(digits) : null;
+    const session = sid ? this.get(sid) : null;
+    return session && session.credsRegistered() ? session : null;
+  }
+
+  adminList() {
+    return [...this.sessions.values()]
+      .filter((session) => session.credsRegistered())
+      .map((session) => {
+        const s = session.status();
+        return {
+          sid: session.sid,
+          number: cleanNumber(session.number || s.number),
+          connected: Boolean(s.connected),
+          state: session.paused ? 'paused' : s.connected ? 'connected' : s.state,
+          botName: s.botName,
+        };
+      });
+  }
+
+  /* Déconnexion forcée d'un numéro (commande Telegram /delpair). */
+  async adminLogout(rawNumber) {
+    const session = this.findLinked(rawNumber);
+    if (!session) return null;
+    const number = cleanNumber(session.number);
+    this.logger.info(`Déconnexion de la session ${session.sid} demandée par un administrateur Telegram.`);
+    await session.logout('bot Telegram');
+    await sleep(50);
+    this.drop(session.sid);
+    try {
+      fs.rmSync(session.dataDir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+    return { sid: session.sid, number, removed: true };
+  }
+
+  /* /stopbot : met toutes les sessions en pause (sans effacer les sessions). */
+  adminStopAll(reason = 'arrêt demandé depuis Telegram') {
+    let count = 0;
+    for (const session of this.sessions.values()) {
+      if (session.pause(reason)) count += 1;
+    }
+    return count;
+  }
+
+  /* /startbot : relance les sessions en pause. */
+  async adminStartAll() {
+    let count = 0;
+    for (const session of this.sessions.values()) {
+      if (!session.credsRegistered()) continue;
+      const ok = await session.resume();
+      if (ok) count += 1;
+    }
+    return count;
+  }
+
+  connectedSessions() {
+    return [...this.sessions.values()].filter((session) => session.connected && session.sock);
+  }
+
+  /* /broadcast : chaque session connectée écrit à son propriétaire. */
+  async adminBroadcast(rawText) {
+    const text = String(rawText || '').trim();
+    const totals = { sent: 0, failed: 0, sessions: 0 };
+    for (const session of this.connectedSessions()) {
+      totals.sessions += 1;
+      const owners = session.ownerNumbers().length ? session.ownerNumbers() : [session.number];
+      for (const owner of new Set(owners.map(cleanNumber).filter(Boolean))) {
+        try {
+          await session.sendMessage(`${owner}@s.whatsapp.net`, { text });
+          totals.sent += 1;
+        } catch (error) {
+          totals.failed += 1;
+          this.logger.warn(`broadcast vers +${owner} :`, error.message);
+        }
+      }
+    }
+    return totals;
+  }
+
+  /* /spamnumber : envoie le même message N fois (max 10) à un numéro. */
+  async adminSendTo(rawNumber, rawText, count = 1) {
+    const number = cleanNumber(rawNumber);
+    const sessions = this.connectedSessions();
+    if (!sessions.length) return { sent: 0, error: 'Aucune session WhatsApp connectée.' };
+    const session = sessions[0];
+    const jid = `${number}@s.whatsapp.net`;
+    const text = String(rawText || '');
+    const total = Math.max(1, Math.min(10, Number(count) || 1));
+    let sent = 0;
+    for (let i = 0; i < total; i += 1) {
+      try {
+        await session.sendMessage(jid, { text });
+        sent += 1;
+      } catch (error) {
+        return { sent, error: error.message };
+      }
+      if (i < total - 1) await sleep(700);
+    }
+    return { sent, botName: session.store.botName };
+  }
+
   async shutdown() {
     for (const session of this.sessions.values()) {
       try {

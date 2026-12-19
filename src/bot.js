@@ -34,6 +34,41 @@ const {
 const REACT_EMOJIS = ['😀', '😁', '😊', '🔥', '👏', '💯', '✨', '❤️', '👍', '😎', '🥳', '🙌'];
 const LINK_RE = /(https?:\/\/|www\.|chat\.whatsapp\.com\/|t\.me\/)/i;
 
+/* Contexte de citation (« répondre à ») pour un message interactif.
+   Baileys ne passe pas userJid aux messages interactifs : quand on cite son
+   propre message (fromMe, ex. « .menu » tapé dans son chat perso), le
+   participant sortait vide et WhatsApp n'affichait pas la citation. On
+   construit donc contextInfo nous-mêmes, avec le bon participant. */
+function quoteContext(sock, msg) {
+  if (!msg || !msg.key || !msg.message) return null;
+  const content = (lib.normalizeMessageContent && lib.normalizeMessageContent(msg.message)) || msg.message;
+  const type = Object.keys(content || {}).find(
+    (key) =>
+      key === 'conversation' ||
+      (key.endsWith('Message') && key !== 'senderKeyDistributionMessage' && key !== 'messageContextInfo'),
+  );
+  if (!type) return null;
+  let quotedMessage;
+  if (type === 'conversation') {
+    quotedMessage = { conversation: String(content.conversation || '') };
+  } else {
+    const inner = { ...(content[type] || {}) };
+    delete inner.contextInfo;
+    quotedMessage = { [type]: inner };
+  }
+  const normalize = lib.jidNormalizedUser || ((jid) => String(jid || '').split('@')[0].split(':')[0]);
+  const meId = sock?.user?.id || '';
+  let participant = '';
+  try {
+    participant = normalize(msg.key.fromMe ? meId : msg.key.participant || msg.key.remoteJid || '') || '';
+  } catch {
+    participant = '';
+  }
+  const stanzaId = String(msg.key.id || '');
+  if (!stanzaId || !participant) return null;
+  return { stanzaId, participant, quotedMessage };
+}
+
 const MEDIA_TYPES = {
   image: 'imageMessage',
   video: 'videoMessage',
@@ -73,6 +108,8 @@ class MobXBot extends EventEmitter {
     this.pendingNumber = ownerNumber ? cleanNumber(ownerNumber) : null;
     this.reconnectTimer = null;
     this.reconnectAttempts = 0;
+    // Mis à true par /stopbot (Telegram) : la session ne se reconnecte plus.
+    this.paused = false;
     this.startedAt = Date.now();
     this.started = false;
     // Identifiants des messages envoyés par le bot (pour ne pas les traiter
@@ -188,6 +225,7 @@ class MobXBot extends EventEmitter {
 
   async connect() {
     if (this.connecting) return this.sock;
+    this.paused = false;
     this.connecting = true;
     try {
       let version;
@@ -326,6 +364,10 @@ class MobXBot extends EventEmitter {
   }
 
   scheduleReconnect(minDelay = 0) {
+    if (this.paused) {
+      this.logger.info('Session en pause (arrêt demandé) : pas de reconnexion.');
+      return;
+    }
     if (this.reconnectTimer) return;
     if (!this.credsRegistered()) {
       this.logger.info('Aucune session enregistrée : pas de reconnexion automatique.');
@@ -372,7 +414,46 @@ class MobXBot extends EventEmitter {
     }
   }
 
+  /* Arrêt demandé (commande Telegram /stopbot) : on ferme la connexion sans
+     effacer la session ; `resume()` (ou une nouvelle connexion) la relance. */
+  pause(reason = 'arrêt demandé') {
+    this.paused = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const old = this.sock;
+    this.sock = null;
+    this.connected = false;
+    try {
+      old?.end?.(new Error(reason));
+    } catch {
+      /* déjà fermée */
+    }
+    this.setPair({ state: 'idle', code: null, error: null });
+    this.logger.info(`⏸️ Session mise en pause (${reason}).`);
+    return true;
+  }
+
+  /* Relance une session mise en pause (/startbot, /pair…). */
+  async resume() {
+    const wasPaused = this.paused;
+    this.paused = false;
+    if (!this.credsRegistered()) return false;
+    if (this.connected) return true;
+    this.reconnectAttempts = 0;
+    if (wasPaused) this.setPair({ state: 'starting', error: null });
+    try {
+      await this.connect();
+    } catch (error) {
+      this.logger.error('Reprise :', error.message);
+      this.scheduleReconnect();
+    }
+    return true;
+  }
+
   async logout(reason = 'manuel') {
+    this.paused = false;
     this.logger.info(`🚪 Déconnexion demandée (${reason}).`);
     const old = this.sock;
     this.sock = null;
@@ -1192,6 +1273,7 @@ class MobXBot extends EventEmitter {
     const chat = target.chat;
     const quoted = target.msg || null;
     const url = config.pairUrl;
+    const context = quoteContext(sock, quoted);
     const interactive = {
       interactiveMessage: {
         title: `🌐 *PAIR*\nJumelle ton numéro sur le site ${this.store.botName}.`,
@@ -1204,9 +1286,12 @@ class MobXBot extends EventEmitter {
         ],
       },
     };
+    if (context) interactive.interactiveMessage.contextInfo = context;
     const remember = (sent) => (this.track ? this.track(sent) : sent);
     try {
-      const sent = await sock.sendMessage(chat, interactive, quoted ? { quoted } : undefined);
+      // { quoted: undefined } : la citation est déjà dans contextInfo (sinon
+      // Baileys écraserait participant avec une valeur vide pour fromMe).
+      const sent = await sock.sendMessage(chat, interactive, { quoted: undefined });
       if (sent) return remember(sent);
     } catch (error) {
       this.logger?.warn?.('Bouton PAIR refusé, envoi du lien en texte :', error.message);
@@ -1217,7 +1302,7 @@ class MobXBot extends EventEmitter {
 
   /* Contenu d'UN SEUL message : photo du bot en en-tête, tout le menu dans le
      corps, bouton « 🌐 PAIR » dessous. Aucune URL visible. */
-  menuPayload(menu, image) {
+  menuPayload(menu, image, context = null) {
     const url = config.pairUrl;
     const interactive = {
       title: menu,
@@ -1229,6 +1314,9 @@ class MobXBot extends EventEmitter {
         },
       ],
     };
+    // Citation du message de l'utilisateur (ex. « Vous : .menu ») : le bot
+    // répond toujours en citant la commande reçue.
+    if (context) interactive.contextInfo = context;
     if (image) {
       interactive.image = image;
       interactive.mimetype = 'image/jpeg';
@@ -1245,9 +1333,12 @@ class MobXBot extends EventEmitter {
     const imagePath = path.join(config.assetsDir, 'menu.jpg');
     const image = fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
 
+    const context = quoteContext(ctx.sock, ctx.msg);
     if (image) {
       try {
-        await ctx.send(this.menuPayload(menu, image));
+        // `quoted: undefined` : la citation voyage dans contextInfo (voir
+        // quoteContext) pour que WhatsApp l'affiche aussi sur ce message.
+        await ctx.send(this.menuPayload(menu, image, context), { quoted: undefined });
         return;
       } catch (error) {
         this.logger.warn('menu (message photo + bouton refusé, repli légende) :', error.message);

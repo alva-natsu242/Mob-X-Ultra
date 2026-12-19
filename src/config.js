@@ -85,6 +85,20 @@ const config = {
   telegramToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
   // Lien public du bot Telegram (ex. https://t.me/MonBot) ; déduit de getMe sinon.
   telegramBotUrl: (process.env.TELEGRAM_BOT_URL || '').trim(),
+  // Identifiants Telegram des administrateurs : seuls eux peuvent utiliser
+  // /delpair, /listpair, /stopbot, /startbot, /xbug, /spamnumber, /broadcast,
+  // /alive. Par défaut : le compte admin et le compte développeur ci-dessous.
+  // TELEGRAM_ADMIN_IDS=123,456 remplace complètement cette liste.
+  telegramAdminIds: String(
+    process.env.TELEGRAM_ADMIN_IDS || '8316170511,6405611529',
+  )
+    .split(/[,\s;]+/)
+    .map((value) => value.replace(/[^0-9]/g, ''))
+    .filter((value) => value.length >= 5),
+  // Salon Telegram qui reçoit /writedev et /xbug quand aucun admin n'est listé.
+  telegramDevChatId: (process.env.TELEGRAM_DEV_CHAT_ID || '').trim(),
+  // Compte du développeur (commande /writedev, bouton « Developer »).
+  telegramDevUrl: (process.env.TELEGRAM_DEV_URL || 'https://t.me/Natsu_or_Dentsu').trim(),
 
   // ── Menu (en-tête) et bouton de jumelage ─────────────────────────────────
   // Nom affiché après « Owner : » dans le menu (OWNER_NAME, défaut natsu).

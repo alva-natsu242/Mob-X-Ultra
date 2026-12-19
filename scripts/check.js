@@ -336,9 +336,9 @@ async function main() {
 
     // Commandes : .menu dans le chat perso (fromMe) répond bien le menu.
     const sent = [];
-    bot.sock.sendMessage = async (jid, content) => {
+    bot.sock.sendMessage = async (jid, content, options) => {
       const result = { key: { id: `SENT${sent.length + 1}` } };
-      sent.push({ jid, content, result });
+      sent.push({ jid, content, result, options });
       return result;
     };
     await bot.handleMessage(
@@ -369,6 +369,20 @@ async function main() {
         menuMsg.buttons[0].buttonParamsJson.includes(config.pairUrl) &&
         config.pairUrl === 'https://mob-x-ultra.vercel.app',
       'bouton 🌐 PAIR dans le même message (lien seulement dans le bouton)',
+    );
+
+    // Citation : le menu interactif cite le message reçu (« Vous : .menu »).
+    // Baileys ne met pas userJid pour les messages interactifs : quand
+    // l'utilisateur cite son propre message (fromMe), le participant serait
+    // vide et WhatsApp n'afficherait pas la citation. On vérifie le contextInfo.
+    const menuQuote = menuMsg?.contextInfo;
+    assert(
+      menuQuote &&
+        menuQuote.stanzaId === 'BAE5CMD' &&
+        /^242060000001@s\.whatsapp\.net$/.test(menuQuote.participant) &&
+        menuQuote.quotedMessage?.conversation === '.menu' &&
+        sent[0].options?.quoted === undefined,
+      'menu : citation du message de l\'utilisateur avec le bon participant (fromMe)',
     );
 
     // Repli : si WhatsApp refuse le message interactif avec photo, la photo
@@ -619,7 +633,7 @@ async function main() {
     fs.rmSync(joinTmp, { recursive: true, force: true });
   }
 
-  /* 8. Jumelage par Telegram ------------------------------------------- */
+  /* 8. Bot Telegram (anglais, photo au /start, commandes publiques et admin) */
   section('Telegram');
   const { createTelegram, parseCommand, prettyCode } = require('../src/telegram');
   assert(
@@ -629,7 +643,7 @@ async function main() {
     })(),
     'parseCommand : /pair@bot avec arguments',
   );
-  assert(parseCommand('/Aide')?.name === 'aide', 'parseCommand : insensible à la casse');
+  assert(parseCommand('/Help')?.name === 'help', 'parseCommand : insensible à la casse');
   assert(parseCommand('bonjour') === null, 'parseCommand : texte simple → null');
   assert(prettyCode('abcd1234') === 'ABCD-1234', 'prettyCode : ABCD-1234');
   assert(prettyCode('ABCD-1234') === 'ABCD-1234', 'prettyCode : idempotent');
@@ -639,6 +653,7 @@ async function main() {
 
   const tgAttempts = new Map();
   const paired = [];
+  const adminCalls = [];
   const tgManager = {
     async requestPairing(number) {
       paired.push(number);
@@ -647,18 +662,46 @@ async function main() {
       return attempt;
     },
     status(id) {
+      if (id === undefined) return { attempt: null, totals: { sessions: 1, connected: 1, max: 5 }, sessions: [] };
       return { attempt: tgAttempts.get(id) || null };
+    },
+    adminList() {
+      return [{ sid: 'aaaa1111', number: '242061234567', connected: true, state: 'connected', botName: 'Mob-X-Ultra' }];
+    },
+    async adminLogout(number) {
+      adminCalls.push(['logout', number]);
+      return number === '242061234567' ? { sid: 'aaaa1111', number, removed: true } : null;
+    },
+    adminStopAll() {
+      adminCalls.push(['stop']);
+      return 1;
+    },
+    async adminStartAll() {
+      adminCalls.push(['start']);
+      return 1;
+    },
+    async adminBroadcast(text) {
+      adminCalls.push(['broadcast', text]);
+      return { sent: 1, failed: 0 };
+    },
+    async adminSendTo(number, text, count) {
+      adminCalls.push(['send', number, text, count]);
+      return { sent: count, botName: 'Mob-X-Ultra' };
     },
   };
   const tgCalls = [];
   const fakeFetch = async (url, opts) => {
     const method = String(url).split('/').pop();
-    const payload = opts.body ? JSON.parse(opts.body) : {};
+    let payload = {};
+    if (typeof opts.body === 'string') payload = JSON.parse(opts.body);
+    else if (opts.body && typeof opts.body.entries === 'function') {
+      for (const [key, value] of opts.body.entries()) payload[key] = value instanceof Blob ? `blob:${value.size}` : value;
+    }
     tgCalls.push({ method, payload });
     let result = true;
     if (method === 'getMe') result = { id: 1, username: 'MobXTestBot' };
     if (method === 'getUpdates') result = [];
-    if (method === 'sendMessage') result = { message_id: tgCalls.length };
+    if (method === 'sendMessage' || method === 'sendPhoto') result = { message_id: tgCalls.length };
     return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, result }) };
   };
   const tgBot = createTelegram({
@@ -667,54 +710,132 @@ async function main() {
     token: '123:TEST',
     apiBase: 'https://tg.test',
     fetchImpl: fakeFetch,
+    adminIds: ['90001'],
   });
   const sentTo = (chatId) => tgCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === chatId).map((c) => c.payload.text);
+  const photosTo = (chatId) => tgCalls.filter((c) => c.method === 'sendPhoto' && String(c.payload.chat_id) === String(chatId));
+  const lastTo = (chatId) => sentTo(chatId).at(-1) || '';
+  const tgFrom = (id, extra = {}) => ({ id, is_bot: false, first_name: 'Natsu', ...extra });
+  const tgMsg = (chatId, id, text, type = 'private', extra = {}) => ({
+    message: { chat: { id: chatId, type }, from: tgFrom(id, extra), text },
+  });
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   try {
-    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: false }, text: '/start' } });
-    assert(sentTo(10).length === 1 && /\/pair/.test(sentTo(10)[0]) && /Appareils liés/.test(sentTo(10)[0]), 'Telegram : /start → aide');
-
-    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: true }, text: '/start' } });
-    assert(sentTo(10).length === 1 && paired.length === 0, 'Telegram : messages des bots ignorés');
-
-    await tgBot.handleUpdate({ message: { chat: { id: 20, type: 'group' }, from: { is_bot: false }, text: '/pair 242061234567' } });
+    // /start : photo du bot + carte de bienvenue + boutons.
+    await tgBot.handleUpdate(tgMsg(10, 10, '/start'));
+    const startPhotos = photosTo(10);
     assert(
-      paired.length === 0 && /en privé/.test(sentTo(20).at(-1) || ''),
-      'Telegram : /pair refusé dans un groupe',
+      startPhotos.length === 1 &&
+        /MOB-X-ULTRA/.test(startPhotos[0].payload.caption) &&
+        /\/pair/.test(startPhotos[0].payload.caption) &&
+        /blob:\d+/.test(String(startPhotos[0].payload.photo)) &&
+        /inline_keyboard/.test(String(startPhotos[0].payload.reply_markup)),
+      'Telegram : /start → photo du bot + carte de bienvenue avec boutons',
     );
 
-    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: false }, text: '/pair 12' } });
-    assert(paired.length === 0 && /invalide/i.test(sentTo(10).at(-1) || ''), 'Telegram : numéro invalide refusé');
+    await tgBot.handleUpdate(tgMsg(10, 10, '/start', 'private', { is_bot: true }));
+    assert(photosTo(10).length === 1 && sentTo(10).length === 0 && paired.length === 0, 'Telegram : messages des bots ignorés');
 
-    await tgBot.handleUpdate({ message: { chat: { id: 10, type: 'private' }, from: { is_bot: false }, text: '/pair +242 06 123 4567' } });
-    assert(paired.length === 1 && paired[0] === '242061234567', 'Telegram : /pair transmet le numéro au gestionnaire');
-    assert(/prépare le code/i.test(sentTo(10).at(-1) || ''), 'Telegram : message d\'attente envoyé');
+    // /help : commandes publiques pour tous, bloc admin seulement pour les admins.
+    await tgBot.handleUpdate(tgMsg(10, 10, '/help'));
+    assert(
+      /\/pair/.test(lastTo(10)) && /\/writedev/.test(lastTo(10)) && /\/runtime/.test(lastTo(10)) && /\/ping/.test(lastTo(10)) && !/\/broadcast/.test(lastTo(10)),
+      'Telegram : /help → commandes publiques (sans les commandes admin)',
+    );
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/help'));
+    assert(
+      /\/broadcast/.test(lastTo(90001)) && /\/listpair/.test(lastTo(90001)) && /\/alive/.test(lastTo(90001)) && /\/xbug/.test(lastTo(90001)) && /\/stopbot/.test(lastTo(90001)),
+      'Telegram : /help admin → commandes admin listées',
+    );
 
-    // Le gestionnaire passe à l'état « code » : le bot envoie le code formaté.
+    // /id, /ping, /runtime.
+    await tgBot.handleUpdate(tgMsg(10, 10, '/id'));
+    assert(/<code>10<\/code>/.test(lastTo(10)), 'Telegram : /id affiche l\'identifiant');
+    await tgBot.handleUpdate(tgMsg(10, 10, '/ping'));
+    assert(/PONG/.test(lastTo(10)) && /ms/.test(lastTo(10)), 'Telegram : /ping répond Pong');
+    await tgBot.handleUpdate(tgMsg(10, 10, '/runtime'));
+    assert(/RUNTIME/.test(lastTo(10)) && /Uptime/.test(lastTo(10)) && /1 \/ 5/.test(lastTo(10)), 'Telegram : /runtime → uptime et sessions');
+
+    // /writedev : transmis au développeur (admin) et confirmation.
+    await tgBot.handleUpdate(tgMsg(10, 10, '/writedev Bonjour le dev', 'private', { username: 'client' }));
+    assert(sentTo(90001).some((t) => /Bonjour le dev/.test(t) && /NEW MESSAGE FOR THE DEVELOPER/.test(t) && /@client/.test(t)), 'Telegram : /writedev transmet au développeur');
+    assert(/delivered/i.test(lastTo(10)), 'Telegram : /writedev confirme l\'envoi');
+    await tgBot.handleUpdate(tgMsg(10, 10, '/writedev'));
+    assert(/Natsu_or_Dentsu/.test(lastTo(10)), 'Telegram : /writedev sans texte donne le lien du développeur');
+
+    // /pair : privé uniquement, numéro validé.
+    await tgBot.handleUpdate(tgMsg(20, 10, '/pair 242061234567', 'group'));
+    assert(paired.length === 0 && /private/i.test(lastTo(20)), 'Telegram : /pair refusé dans un groupe');
+    await tgBot.handleUpdate(tgMsg(10, 10, '/pair 12'));
+    assert(paired.length === 0 && /Invalid number/i.test(lastTo(10)), 'Telegram : numéro invalide refusé');
+    await tgBot.handleUpdate(tgMsg(10, 10, '/pair +242 06 123 4567'));
+    assert(paired.length === 1 && paired[0] === '242061234567' && /Generating a pairing code/i.test(lastTo(10)), 'Telegram : /pair transmet le numéro au gestionnaire');
+
     tgAttempts.get('att1').state = 'code';
     tgAttempts.get('att1').code = 'wxyz9876';
     await sleep(1500);
     assert(
-      sentTo(10).some((t) => /WXYZ-9876/.test(t)) && sentTo(10).filter((t) => /WXYZ-9876/.test(t)).length === 1,
+      sentTo(10).filter((t) => /WXYZ-9876/.test(t)).length === 1 && sentTo(10).some((t) => /PAIRING CODE/.test(t) && /WXYZ-9876/.test(t)),
       'Telegram : code de jumelage envoyé une seule fois (ABCD-1234)',
     );
 
     tgAttempts.get('att1').connected = true;
     tgAttempts.get('att1').state = 'connected';
     await sleep(1800);
-    assert(sentTo(10).some((t) => /Appareil lié/.test(t)), 'Telegram : confirmation « Appareil lié »');
+    assert(sentTo(10).some((t) => /Device linked/.test(t)), 'Telegram : confirmation « Device linked »');
 
-    // Annulation : plus aucun message après /annuler.
-    await tgBot.handleUpdate({ message: { chat: { id: 30, type: 'private' }, from: { is_bot: false }, text: '/pair 242069999999' } });
-    await tgBot.handleUpdate({ message: { chat: { id: 30, type: 'private' }, from: { is_bot: false }, text: '/annuler' } });
-    const before = sentTo(30).length;
+    // Annulation : plus aucun message après /cancel.
+    await tgBot.handleUpdate(tgMsg(30, 30, '/pair 242069999999'));
+    await tgBot.handleUpdate(tgMsg(30, 30, '/cancel'));
+    const beforeCancel = sentTo(30).length;
     tgAttempts.get('att2').state = 'code';
     tgAttempts.get('att2').code = 'zzzz1111';
     await sleep(1500);
-    assert(
-      sentTo(30).length === before && /annulé/i.test(sentTo(30).at(-1) || ''),
-      'Telegram : /annuler arrête le suivi',
-    );
+    assert(sentTo(30).length === beforeCancel && /cancelled/i.test(lastTo(30)), 'Telegram : /cancel arrête le suivi');
+
+    // Commandes admin : refusées aux non-admins, exécutées pour l'admin 90001.
+    const callsBefore = adminCalls.length;
+    for (const adminCmd of ['/alive', '/listpair', '/delpair 242061234567', '/stopbot', '/startbot', '/xbug bug ici', '/spamnumber 242061234567 2 hi', '/broadcast hello']) {
+      await tgBot.handleUpdate(tgMsg(10, 10, adminCmd));
+      assert(/Admins only/.test(lastTo(10)), `Telegram : ${adminCmd.split(' ')[0]} refusé à un non-admin`);
+    }
+    assert(adminCalls.length === callsBefore, 'Telegram : aucune action admin exécutée par un non-admin');
+
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/alive'));
+    assert(/BOT ALIVE/.test(lastTo(90001)) && /Operational|Idle|Paused/.test(lastTo(90001)), 'Telegram : /alive → état du bot');
+
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/listpair'));
+    assert(/242061234567/.test(lastTo(90001)) && /PAIRED SESSIONS/.test(lastTo(90001)), 'Telegram : /listpair → numéros liés');
+
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/delpair 242061234567'));
+    assert(adminCalls.some((c) => c[0] === 'logout' && c[1] === '242061234567') && /UNLINKED/.test(lastTo(90001)), 'Telegram : /delpair déconnecte le numéro');
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/delpair 242069999999'));
+    assert(/Not found/.test(lastTo(90001)), 'Telegram : /delpair numéro inconnu → introuvable');
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/delpair all'));
+    assert(adminCalls.some((c) => c[0] === 'logout' && c[1] === '242061234567') && /ALL SESSIONS UNLINKED/.test(lastTo(90001)), 'Telegram : /delpair all déconnecte tout');
+
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/stopbot'));
+    assert(adminCalls.some((c) => c[0] === 'stop') && /BOT PAUSED/.test(lastTo(90001)), 'Telegram : /stopbot met les sessions en pause');
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/startbot'));
+    assert(adminCalls.some((c) => c[0] === 'start') && /RESUMING/.test(lastTo(90001)), 'Telegram : /startbot relance les sessions');
+
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/xbug la commande .sticker ne répond pas'));
+    assert(/Bug report sent/.test(lastTo(90001)) && /ticket <code>MX-/.test(lastTo(90001)), 'Telegram : /xbug enregistre un rapport de bug');
+    assert(tgBot.bugReports.length === 1 && /\.sticker/.test(tgBot.bugReports[0].text), 'Telegram : /xbug garde le rapport');
+
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/spamnumber 242061234567 3 Bonjour 👋'));
+    assert(adminCalls.some((c) => c[0] === 'send' && c[1] === '242061234567' && c[2] === 'Bonjour 👋' && c[3] === 3) && /MESSAGE SENT/.test(lastTo(90001)) && /3×/.test(lastTo(90001)), 'Telegram : /spamnumber envoie N fois à un numéro');
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/spamnumber 242061234567 99 trop'));
+    assert(/SPAM NUMBER/.test(lastTo(90001)) && /Usage/.test(lastTo(90001)), 'Telegram : /spamnumber refuse plus de 10 envois');
+
+    await tgBot.handleUpdate(tgMsg(90001, 90001, '/broadcast Maintenance à 22h'));
+    assert(adminCalls.some((c) => c[0] === 'broadcast' && c[1] === 'Maintenance à 22h') && /BROADCAST SENT/.test(lastTo(90001)) && /1/.test(lastTo(90001)), 'Telegram : /broadcast envoie aux propriétaires');
+
+    // Boutons inline : callback_query.
+    await tgBot.handleUpdate({ callback_query: { id: 'cb1', data: 'howto', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
+    assert(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'cb1') && /LINK A WHATSAPP NUMBER/.test(lastTo(10)), 'Telegram : bouton « Link a number » → étapes de jumelage');
+    await tgBot.handleUpdate({ callback_query: { id: 'cb2', data: 'ping', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
+    assert(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'cb2' && /Pong/.test(c.payload.text || '')), 'Telegram : bouton « Ping » → popup Pong');
   } finally {
     tgBot.stop();
   }

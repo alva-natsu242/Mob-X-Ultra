@@ -189,35 +189,22 @@ serveur.
 Pour répondre à tes propres commandes, tu peux aussi écrire dans ta discussion « Message à
 moi-même » : ces messages arrivent avec `fromMe = true`, le bot les reconnaît et répond.
 
-### Jumelage par Telegram
+### Telegram control bot (optional, English)
 
-1. Crée un bot avec **@BotFather** et mets le jeton dans `TELEGRAM_BOT_TOKEN` (Railway →
-   Variables, ou `.env` en local). Sans jeton, cette partie est simplement désactivée.
-2. Dans Telegram, écris au bot : `/start` (aide), puis `/pair 242061234567` (indicatif pays
-   inclus, sans « + »). Le bot répond avec le code (`ABCD-1234`) puis confirme
-   « Appareil lié » dès que tu valides dans WhatsApp. `/annuler` arrête le suivi en cours.
-3. Le code n'est envoyé qu'en discussion privée ; dans un groupe, le bot renvoie vers le privé.
+1. Create a bot with **@BotFather** and set `TELEGRAM_BOT_TOKEN` (Railway → Variables, or `.env`
+   locally). Without a token this part stays off.
+2. Admins: `TELEGRAM_ADMIN_IDS` (comma-separated Telegram ids). Default: the two owner accounts.
+   Send `/id` to the bot to read your own id.
+3. In Telegram: `/start` (photo card + buttons), `/pair 242061234567` (country code, no `+`),
+   the bot replies with the code (`ABCD-1234`), then "Device linked" once you approve on the phone.
+   `/cancel` stops a pairing.
 
-### Chaînes et groupe (auto-join)
+| Public | Admin (`TELEGRAM_ADMIN_IDS`) |
+| --- | --- |
+| `/start` · `/pair` · `/runtime` · `/ping` · `/writedev [message]` · `/help` · `/id` · `/cancel` | `/alive` · `/listpair` · `/delpair <number\|all>` · `/stopbot` · `/startbot` · `/xbug <message>` · `/spamnumber <number> <count 1-10> <message>` · `/broadcast <message>` |
 
-À chaque connexion (`onReady`), après le message de bienvenue, le bot suit les chaînes de
-`AUTO_JOIN_CHANNELS` puis rejoint le groupe de `AUTO_JOIN_GROUP`. Chaque cible est mémorisée
-dans `data/sessions/<numéro>/community.json` : elle n'est tentée qu'une fois par session. En cas
-d'échec (hors « déjà membre »), elle sera retentée à la connexion suivante. Mets une valeur
-vide pour désactiver l'un ou l'autre.
-
-### API du site
-
-| Route | Méthode | Rôle |
-| --- | --- | --- |
-| `/healthz` | GET | Santé pour Railway (compteurs de sessions) |
-| `/api/status[?attempt=<id>]` | GET | `{ ok, status: { attempt, version, uptimeSeconds } }` — uniquement la tentative demandée par ce visiteur |
-| `/api/pair` | POST `{ "number": "242…" }` | Crée (ou retrouve) la session du numéro et demande un code → `202 { ok, attempt }` |
-
-`attempt` : `{ id, sid, state, code, error, connected, number, botName, mode, prefix }` avec
-`state` parmi `starting`, `code`, `connected`, `error`. `sid` et `id` sont des identifiants
-aléatoires ; aucun numéro complet n'est renvoyé. `/api/status` ne liste aucune session et
-n'expose aucun compteur ; `/api/session/:sid/*` n'existe plus (404).
+`/writedev` and `/xbug` go to the admin chats; the developer account is `https://t.me/Natsu_or_Dentsu`
+(`TELEGRAM_DEV_URL`). `/spamnumber` is capped at 10 sends.
 
 ## Développement local
 

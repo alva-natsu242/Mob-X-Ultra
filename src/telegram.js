@@ -1,25 +1,74 @@
 'use strict';
 
 /*
- * Mob-X-Ultra — jumelage par Telegram (facultatif).
+ * Mob-X-Ultra — Telegram control bot (optional).
  *
- * Activé dès que TELEGRAM_BOT_TOKEN est défini (jeton BotFather). Aucune
- * dépendance : on parle directement à l'API Bot de Telegram en HTTPS (long
- * polling getUpdates).
+ * Turned on as soon as TELEGRAM_BOT_TOKEN is set (BotFather token). No extra
+ * dependency: we talk to the Telegram Bot API in HTTPS (getUpdates long
+ * polling). Everything is in English, with HTML formatting and inline buttons.
  *
- *   1. L'utilisateur envoie /pair <numéro> en privé au bot Telegram.
- *   2. Le bot demande un code au SessionManager et le renvoie (ABCD-1234).
- *   3. Il attend la validation dans WhatsApp puis confirme « Appareil lié ».
+ *   1. The user sends /pair <number> to the bot in private.
+ *   2. The bot asks the SessionManager for a code and sends it (ABCD-1234).
+ *   3. It waits for the confirmation on the phone, then says "Device linked".
  *
- * Commandes : /start, /aide, /pair <numéro>, /annuler.
- * Le site public n'affiche aucun lien Telegram : tout se passe dans Telegram.
+ * Commands
+ *   PUBLIC : /start (photo card) · /pair <number> · /runtime · /ping ·
+ *            /writedev [message] · /help · /id · /cancel
+ *   ADMIN  : /alive · /listpair · /delpair <number|all> · /stopbot ·
+ *            /startbot · /xbug <message> · /spamnumber <number> <count> <text> ·
+ *            /broadcast <message>
+ *   Admin commands only answer to the Telegram ids listed in
+ *   TELEGRAM_ADMIN_IDS (config.telegramAdminIds). /id shows your own id.
+ *
+ * The public website never shows any Telegram link: everything happens in
+ * Telegram.
  */
 
+const fs = require('fs');
+const path = require('path');
 const { config } = require('./config');
 
 const POLL_TIMEOUT = 25;
 const MAX_PAIR_MS = 120000;
 const PAIR_CHECK_MS = 1500;
+const MAX_BUG_REPORTS = 50;
+
+const RULE = '───────────────';
+
+/* Public commands shown in the Telegram command menu. */
+const PUBLIC_MENU = [
+  { command: 'start', description: 'Open the control panel' },
+  { command: 'pair', description: 'Link a WhatsApp number (ex. /pair 24206…)' },
+  { command: 'runtime', description: 'Live uptime and session stats' },
+  { command: 'ping', description: 'Quick latency check' },
+  { command: 'writedev', description: 'Send a message to the developer' },
+  { command: 'help', description: 'Show every command' },
+  { command: 'id', description: 'Show your Telegram id' },
+  { command: 'cancel', description: 'Cancel the current pairing' },
+];
+
+/* Admin commands (restricted to TELEGRAM_ADMIN_IDS). */
+const ADMIN_MENU = [
+  { command: 'alive', description: 'Health snapshot' },
+  { command: 'listpair', description: 'List paired numbers' },
+  { command: 'delpair', description: 'Unlink a number (or all)' },
+  { command: 'stopbot', description: 'Pause every WhatsApp session' },
+  { command: 'startbot', description: 'Resume paused sessions' },
+  { command: 'xbug', description: 'Send a bug report' },
+  { command: 'spamnumber', description: 'Repeat a message to a number (max 10)' },
+  { command: 'broadcast', description: 'Announce to every owner' },
+];
+
+const ADMIN_COMMANDS = new Set([
+  'alive',
+  'listpair',
+  'delpair',
+  'stopbot',
+  'startbot',
+  'xbug',
+  'spamnumber',
+  'broadcast',
+]);
 
 /* « /pair@MobXBot 242 06… » → { name: 'pair', mention: 'mobxbot', args: '242 06…' } */
 function parseCommand(text) {
@@ -33,27 +82,68 @@ function parseCommand(text) {
   };
 }
 
-/* « abcd1234 » → « ABCD-1234 » (code WhatsApp à 8 caractères). */
+/* « abcd1234 » → « ABCD-1234 » (WhatsApp code, 8 characters). */
 function prettyCode(code) {
   const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (clean.length <= 4) return clean;
   return `${clean.slice(0, 4)}-${clean.slice(4, 8)}`;
 }
 
-const HELP_TEXT = [
-  '👋 Mob-X-Ultra — connexion WhatsApp',
-  '',
-  '1. Envoie /pair suivi de ton numéro, indicatif pays inclus et sans « + » :',
-  '   /pair 242061234567',
-  '2. Le bot te répond avec un code à 8 caractères.',
-  '3. Dans WhatsApp : Appareils liés → Lier un appareil → Lier avec un numéro de téléphone, puis saisis ce code.',
-  '',
-  'Commandes : /pair <numéro> · /annuler · /aide',
-].join('\n');
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
 
-function createTelegram({ manager, logger, token, botUrl = '', apiBase = 'https://api.telegram.org', fetchImpl }) {
+/* 3725 → « 1h 02m 05s » */
+function uptimeText(totalSeconds) {
+  let s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const d = Math.floor(s / 86400);
+  s -= d * 86400;
+  const h = Math.floor(s / 3600);
+  s -= h * 3600;
+  const m = Math.floor(s / 60);
+  s -= m * 60;
+  const parts = [];
+  if (d) parts.push(`${d}d`);
+  if (h || d) parts.push(`${h}h`);
+  parts.push(`${String(m).padStart(2, '0')}m`);
+  parts.push(`${String(s).padStart(2, '0')}s`);
+  return parts.join(' ');
+}
+
+/* 1797681000000 → « 19 Dec 2026, 14:30 UTC » */
+function dateText(ms = Date.now()) {
+  const d = new Date(ms);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+}
+
+function parseIdList(raw) {
+  return String(raw || '')
+    .split(/[,\s;]+/)
+    .map((value) => value.replace(/[^0-9]/g, ''))
+    .filter((value) => value.length >= 5);
+}
+
+function createTelegram({
+  manager,
+  logger,
+  token,
+  botUrl = '',
+  apiBase = 'https://api.telegram.org',
+  fetchImpl,
+  adminIds,
+  devUrl,
+  photoPath,
+}) {
   const doFetch = fetchImpl || globalThis.fetch;
   const base = `${apiBase}/bot${token}`;
+  const admins = [...new Set(adminIds === undefined ? parseIdList(config.telegramAdminIds) : parseIdList([].concat(adminIds).join(',')))];
+  const developerUrl = String(devUrl === undefined ? config.telegramDevUrl : devUrl || '');
+  const botPhoto = photoPath === undefined ? path.join(config.assetsDir, 'menu.jpg') : photoPath;
 
   let stopped = false;
   let polling = false;
@@ -61,12 +151,15 @@ function createTelegram({ manager, logger, token, botUrl = '', apiBase = 'https:
   let me = null;
   let publicUrl = botUrl || '';
   let pollAbort = null;
+  let ticketSeq = 0;
   /** @type {Map<number|string, { attemptId: string, digits: string, lastCode: string|null, timer: NodeJS.Timeout|null }>} */
   const pending = new Map();
+  /** Last bug reports received through /xbug (in memory, newest first). */
+  const bugReports = [];
 
-  /* ── appels API Bot ──────────────────────────────────────────────────── */
+  /* ── Bot API calls ───────────────────────────────────────────────────── */
 
-  async function call(method, payload = {}, { timeout = 15000, signal = null } = {}) {
+  async function request(method, body, { timeout = 15000, signal = null } = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     const abort = () => controller.abort();
@@ -75,10 +168,10 @@ function createTelegram({ manager, logger, token, botUrl = '', apiBase = 'https:
       else signal.addEventListener('abort', abort, { once: true });
     }
     try {
+      const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
       const res = await doFetch(`${base}/${method}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
+        ...(isForm ? { body } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }),
         signal: controller.signal,
       });
       const text = await res.text();
@@ -100,41 +193,110 @@ function createTelegram({ manager, logger, token, botUrl = '', apiBase = 'https:
     }
   }
 
-  async function send(chatId, text) {
+  const call = (method, payload = {}, opts = {}) => request(method, payload, opts);
+
+  /* Les identifiants de chat viennent parfois de TELEGRAM_ADMIN_IDS (texte) :
+     Telegram accepte un nombre ou une chaîne, mais on normalise en nombre
+     pour que tous les envois vers un même chat soient cohérents. */
+  function chatIdOf(chatId) {
+    return /^\d+$/.test(String(chatId)) ? Number(chatId) : chatId;
+  }
+
+  async function send(chatId, text, extra = {}) {
     try {
       return await call('sendMessage', {
-        chat_id: chatId,
+        chat_id: chatIdOf(chatId),
         text,
-        disable_web_page_preview: true,
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+        ...extra,
       });
     } catch (error) {
-      logger.warn('Telegram sendMessage :', error.message);
+      logger.warn('Telegram sendMessage:', error.message);
       return null;
     }
   }
 
-  /* ── suivi d'une tentative de jumelage ───────────────────────────────── */
-
-  function cancelPending(chatId) {
-    const state = pending.get(chatId);
-    if (!state) return;
-    clearTimeout(state.timer);
-    pending.delete(chatId);
+  /* Photo message (multipart/form-data). Returns null when it cannot be sent. */
+  async function sendPhoto(chatId, caption, extra = {}) {
+    try {
+      if (!botPhoto || !fs.existsSync(botPhoto)) return null;
+      if (typeof FormData !== 'function' || typeof Blob !== 'function') return null;
+      const form = new FormData();
+      form.append('chat_id', String(chatId));
+      form.append('photo', new Blob([fs.readFileSync(botPhoto)], { type: 'image/jpeg' }), path.basename(botPhoto));
+      form.append('caption', caption);
+      form.append('parse_mode', 'HTML');
+      if (extra.reply_markup) form.append('reply_markup', JSON.stringify(extra.reply_markup));
+      return await request('sendPhoto', form);
+    } catch (error) {
+      logger.warn('Telegram sendPhoto:', error.message);
+      return null;
+    }
   }
 
-  function watch(chatId, attemptId, digits) {
-    cancelPending(chatId);
-    const state = { attemptId, digits, lastCode: null, timer: null };
+  async function answerCallback(id, text = '') {
+    try {
+      return await call('answerCallbackQuery', { callback_query_id: id, ...(text ? { text } : {}) });
+    } catch (error) {
+      logger.warn('Telegram answerCallbackQuery:', error.message);
+      return null;
+    }
+  }
+
+  async function editMessage(chatId, messageId, text) {
+    try {
+      return await call('editMessageText', {
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+      });
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function isAdmin(userId) {
+    return admins.includes(String(userId == null ? '' : userId));
+  }
+
+  /* Chats that receive /writedev messages and bug reports. */
+  function devChats() {
+    const list = [...admins];
+    if (list.length === 0 && config.telegramDevChatId) list.push(String(config.telegramDevChatId));
+    return list;
+  }
+
+  /* ── pairing attempt tracking ────────────────────────────────────────── */
+
+  function cancelPending(chatId, silent = false) {
+    const state = pending.get(chatId);
+    if (!state) return false;
+    clearTimeout(state.timer);
+    pending.delete(chatId);
+    return !silent;
+  }
+
+  function watch(chatId, attemptId, digits, user) {
+    cancelPending(chatId, true);
+    const state = { attemptId, digits, lastCode: null, timer: null, user };
     pending.set(chatId, state);
     const startedAt = Date.now();
 
     const tick = async () => {
       if (pending.get(chatId) !== state) return;
-      const view = manager.status(attemptId).attempt;
+      let view = null;
+      try {
+        view = manager.status(attemptId).attempt;
+      } catch {
+        view = null;
+      }
 
       if (!view) {
         pending.delete(chatId);
-        await send(chatId, '⌛ Ce code n\'est plus valable (serveur redémarré ?). Renvoie /pair suivi de ton numéro.');
+        await send(chatId, '⌛ <b>This code is no longer valid</b> (server restarted?).\nSend /pair with your number to try again.');
         return;
       }
 
@@ -143,108 +305,607 @@ function createTelegram({ manager, logger, token, botUrl = '', apiBase = 'https:
         await send(
           chatId,
           [
-            `🔑 Code de jumelage pour +${digits} : ${prettyCode(view.code)}`,
+            `🔐 <b>PAIRING CODE</b> · <code>+${escapeHtml(digits)}</code>`,
+            RULE,
             '',
-            'Sur WhatsApp : Appareils liés → Lier un appareil → Lier avec un numéro de téléphone, puis saisis ce code.',
-            '⏳ En attente de la validation sur le téléphone…',
+            `<b><code>${escapeHtml(prettyCode(view.code))}</code></b>`,
+            '',
+            'Open <b>WhatsApp → Linked devices → Link a device → Link with phone number</b>, then enter this code.',
+            '<i>Waiting for the confirmation on your phone…</i>',
           ].join('\n'),
+          { reply_markup: { inline_keyboard: [[{ text: '✖ Cancel', callback_data: 'cancel' }]] } },
         );
       } else if (view.connected || view.state === 'connected') {
         pending.delete(chatId);
         await send(
           chatId,
           [
-            `✅ Appareil lié ! ${view.botName || config.botName} est en ligne.`,
-            `Tape ${view.prefix || '.'}menu dans une discussion WhatsApp pour afficher le menu.`,
+            '✅ <b>Device linked!</b>',
+            RULE,
+            `<b>${escapeHtml(view.botName || config.botName)}</b> is now online.`,
+            '',
+            `Send <code>${escapeHtml(view.prefix || '.')}menu</code> in any WhatsApp chat to open the command menu.`,
           ].join('\n'),
         );
         return;
       } else if (view.state === 'error') {
         pending.delete(chatId);
-        await send(chatId, `❌ ${view.error || 'Le jumelage a échoué. Réessaie avec /pair.'}`);
+        await send(
+          chatId,
+          `❌ <b>Pairing failed</b>\n${escapeHtml(view.error || 'Please try again with /pair.')}`,
+        );
         return;
       }
 
       if (Date.now() - startedAt > MAX_PAIR_MS) {
         pending.delete(chatId);
-        await send(chatId, '⌛ Le code a expiré. Renvoie /pair suivi de ton numéro pour recommencer.');
+        await send(chatId, '⌛ <b>Code expired</b>\nSend /pair with your number to restart.');
         return;
       }
       state.timer = setTimeout(tick, PAIR_CHECK_MS);
+      if (typeof state.timer.unref === 'function') state.timer.unref();
     };
 
     state.timer = setTimeout(tick, 1200);
+    if (typeof state.timer.unref === 'function') state.timer.unref();
   }
 
-  /* ── traitement des messages ─────────────────────────────────────────── */
-
-  async function pair(chatId, rawNumber) {
+  async function pair(chatId, rawNumber, user) {
     const digits = String(rawNumber || '').replace(/\D/g, '');
     if (digits.length < 8 || digits.length > 15) {
-      await send(chatId, '❌ Numéro invalide.\nEnvoie /pair suivi de ton numéro complet, indicatif pays inclus et sans « + ».\nExemple : /pair 242061234567');
+      await send(
+        chatId,
+        [
+          '⚠️ <b>Invalid number</b>',
+          'Send /pair followed by the full number, country code included and no « + ».',
+          'Example: <code>/pair 242061234567</code>',
+        ].join('\n'),
+      );
       return;
     }
-    cancelPending(chatId);
+    cancelPending(chatId, true);
     let attempt;
     try {
       attempt = await manager.requestPairing(digits);
     } catch (error) {
-      await send(chatId, `❌ ${error.message || 'Demande refusée.'}`);
+      await send(chatId, `❌ <b>Request refused</b>\n${escapeHtml(error.message || 'Unknown error.')}`);
       return;
     }
-    await send(chatId, `⏳ WhatsApp prépare le code pour +${digits}… Ça prend quelques secondes.`);
-    watch(chatId, attempt.id, digits);
+    await send(
+      chatId,
+      `⏳ <b>Generating a pairing code for <code>+${escapeHtml(digits)}</code>…</b>\n<i>This takes a few seconds.</i>`,
+    );
+    watch(chatId, attempt.id, digits, user);
   }
 
+  /* ── cards and command replies ───────────────────────────────────────── */
+
+  const panelKeyboard = () => ({
+    inline_keyboard: [
+      [{ text: '🔗 Link a number', callback_data: 'howto' }],
+      [
+        { text: '⚡ Ping', callback_data: 'ping' },
+        { text: '⏱ Runtime', callback_data: 'runtime' },
+      ],
+      [{ text: '👨‍💻 Developer', url: developerUrl }],
+    ],
+  });
+
+  function startCaption(from) {
+    const name = escapeHtml((from && (from.first_name || from.username)) || 'there');
+    return [
+      '<b>✦ MOB-X-ULTRA ✦</b>',
+      '<i>WhatsApp automation · fast · reliable · always online</i>',
+      RULE,
+      `Welcome, <b>${name}</b> 👋`,
+      '',
+      'Link your WhatsApp number in seconds, then send <code>.menu</code> in any chat to unlock every command.',
+      '',
+      '<b>Get started</b> — tap <b>🔗 Link a number</b> or send <code>/pair 24206…</code>',
+    ].join('\n');
+  }
+
+  function helpText(admin) {
+    const lines = [
+      '<b>✦ MOB-X-ULTRA · COMMAND CENTER ✦</b>',
+      '<i>Everything you need, one message away.</i>',
+      RULE,
+      '',
+      '<b>🌍 PUBLIC</b>',
+      '/pair <code>&lt;number&gt;</code> — Link a WhatsApp number',
+      '/runtime — Live uptime &amp; session stats',
+      '/ping — Quick latency check',
+      '/writedev <code>[message]</code> — Message the developer',
+      '/cancel — Cancel the current pairing',
+      '/id — Show your Telegram id',
+      '/help — This guide',
+    ];
+    if (admin) {
+      lines.push(
+        '',
+        '<b>🛡️ ADMIN</b>',
+        '/alive — Health snapshot',
+        '/listpair — List paired numbers',
+        '/delpair <code>&lt;number|all&gt;</code> — Unlink a number',
+        '/stopbot — Pause every session',
+        '/startbot — Resume paused sessions',
+        '/xbug <code>&lt;message&gt;</code> — Send a bug report',
+        '/spamnumber <code>&lt;number&gt; &lt;count&gt; &lt;message&gt;</code> — Repeat a message (max 10)',
+        '/broadcast <code>&lt;message&gt;</code> — Announce to every owner',
+      );
+    }
+    return lines.join('\n');
+  }
+
+  function totalsOf() {
+    try {
+      const status = manager.status() || {};
+      const totals = status.totals || {};
+      const sessions = Array.isArray(status.sessions) ? status.sessions : [];
+      return {
+        sessions: Number(totals.sessions) || sessions.length || 0,
+        connected: Number(totals.connected) || sessions.filter((s) => s.connected).length || 0,
+        max: Number(totals.max) || config.maxSessions,
+      };
+    } catch {
+      return { sessions: 0, connected: 0, max: config.maxSessions };
+    }
+  }
+
+  async function startCard(chatId, from) {
+    const caption = startCaption(from);
+    const markup = panelKeyboard();
+    const photo = await sendPhoto(chatId, caption, { reply_markup: markup });
+    if (photo) return photo;
+    return send(chatId, caption, { reply_markup: markup });
+  }
+
+  async function runtimeCard(chatId) {
+    const totals = totalsOf();
+    const startedAt = Date.now() - Math.floor(process.uptime() * 1000);
+    await send(
+      chatId,
+      [
+        '⏱ <b>RUNTIME</b>',
+        RULE,
+        `▸ <b>Uptime</b> · ${uptimeText(process.uptime())}`,
+        `▸ <b>Version</b> · ${escapeHtml(config.version)}`,
+        `▸ <b>Sessions</b> · ${totals.sessions} / ${totals.max}`,
+        `▸ <b>Online</b> · ${totals.connected}`,
+        `▸ <b>Started</b> · ${dateText(startedAt)}`,
+      ].join('\n'),
+    );
+  }
+
+  async function pingCard(chatId) {
+    const t0 = Date.now();
+    try {
+      await call('getMe');
+    } catch {
+      /* latency is still reported */
+    }
+    const ms = Date.now() - t0;
+    await send(
+      chatId,
+      [
+        '⚡ <b>PONG!</b>',
+        RULE,
+        `▸ <b>Telegram API</b> · <code>${ms} ms</code>`,
+        `▸ <b>Uptime</b> · ${uptimeText(process.uptime())}`,
+        '▸ <b>Status</b> · Online',
+      ].join('\n'),
+    );
+  }
+
+  async function writeDev(chatId, userId, from, args) {
+    const who = from && from.username ? `@${from.username}` : escapeHtml((from && from.first_name) || 'User');
+    const link = developerUrl
+      ? `\n\n<a href="${escapeHtml(developerUrl)}">Open the developer chat →</a>`
+      : '';
+    if (!args) {
+      await send(
+        chatId,
+        `👨‍💻 <b>WRITE TO THE DEVELOPER</b>\n${RULE}\nSend <code>/writedev your message</code> and I will deliver it straight to the developer.${link}`,
+        developerUrl
+          ? { reply_markup: { inline_keyboard: [[{ text: '👨‍💻 Developer chat', url: developerUrl }]] } }
+          : {},
+      );
+      return;
+    }
+    const targets = devChats().filter((id) => String(id) !== String(chatId));
+    if (!targets.length) {
+      await send(
+        chatId,
+        `👨‍💻 <b>Developer contact</b>\n${RULE}\nThere is no separate developer inbox configured, so reach out directly:${link || ' no link configured.'}`,
+      );
+      return;
+    }
+    const card = [
+      '📨 <b>NEW MESSAGE FOR THE DEVELOPER</b>',
+      RULE,
+      `▸ <b>From</b> · ${who} (<code>${escapeHtml(userId)}</code>)`,
+      `▸ <b>When</b> · ${dateText()}`,
+      '',
+      escapeHtml(args.slice(0, 1500)),
+    ].join('\n');
+    let delivered = 0;
+    for (const id of targets) {
+      if (await send(id, card)) delivered += 1;
+    }
+    await send(
+      chatId,
+      delivered
+        ? `✅ <b>Message delivered</b>\nThe developer will get back to you here on Telegram.${link}`
+        : `⚠️ <b>Delivery failed</b>\nPlease try again later.${link}`,
+    );
+  }
+
+  /* ── admin commands ──────────────────────────────────────────────────── */
+
+  async function listPair(chatId) {
+    const list = typeof manager.adminList === 'function' ? manager.adminList() : [];
+    const totals = totalsOf();
+    if (!list.length) {
+      await send(chatId, `📭 <b>NO PAIRED SESSION</b>\n${RULE}\nLink a number with <code>/pair 24206…</code>.`);
+      return;
+    }
+    const lines = [`📱 <b>PAIRED SESSIONS</b> · ${list.length} / ${totals.max || config.maxSessions}`, RULE];
+    list.forEach((session, index) => {
+      const dot = session.state === 'connected' ? '🟢' : session.state === 'paused' ? '⏸️' : '🟡';
+      lines.push(`${dot} <b>${index + 1}.</b> <code>+${escapeHtml(session.number)}</code> · <i>${escapeHtml(session.state)}</i>`);
+      lines.push(`     └ <code>${escapeHtml(session.sid || '—')}</code> · ${escapeHtml(session.botName || config.botName)}`);
+    });
+    await send(chatId, lines.join('\n'));
+  }
+
+  async function delPair(chatId, args) {
+    const list = typeof manager.adminList === 'function' ? manager.adminList() : [];
+    if (!args) {
+      await send(chatId, `🗑️ <b>UNLINK A NUMBER</b>\n${RULE}\nUsage: <code>/delpair 242061234567</code> or <code>/delpair all</code>`);
+      return;
+    }
+    if (/^(all|tout|tous)$/i.test(args)) {
+      if (!list.length) {
+        await send(chatId, '📭 Nothing to unlink — no paired session.');
+        return;
+      }
+      let removed = 0;
+      for (const session of list) {
+        try {
+          if ((await manager.adminLogout(session.number))?.removed) removed += 1;
+        } catch (error) {
+          logger.warn('Telegram /delpair :', error.message);
+        }
+      }
+      await send(chatId, `🧹 <b>ALL SESSIONS UNLINKED</b>\n${RULE}\n${removed} number(s) disconnected and removed.`);
+      return;
+    }
+    const digits = String(args).replace(/\D/g, '');
+    if (digits.length < 8 || digits.length > 15) {
+      await send(chatId, '⚠️ <b>Invalid number</b>\nUsage: <code>/delpair 242061234567</code> or <code>/delpair all</code>');
+      return;
+    }
+    let result = null;
+    try {
+      result = await manager.adminLogout(digits);
+    } catch (error) {
+      await send(chatId, `❌ <b>Unlink failed</b>\n${escapeHtml(error.message || 'Unknown error.')}`);
+      return;
+    }
+    if (!result) {
+      await send(chatId, `🔍 <b>Not found</b>\nNo paired session for <code>+${escapeHtml(digits)}</code>. Check /listpair.`);
+      return;
+    }
+    await send(chatId, `✅ <b>NUMBER UNLINKED</b>\n${RULE}\n<code>+${escapeHtml(digits)}</code> was disconnected and its session removed.`);
+  }
+
+  async function aliveCard(chatId) {
+    const totals = totalsOf();
+    let paused = 0;
+    try {
+      const list = typeof manager.adminList === 'function' ? manager.adminList() : [];
+      paused = list.filter((session) => session.state === 'paused').length;
+    } catch {
+      paused = 0;
+    }
+    const online = totals.connected > 0;
+    const icon = online ? '🟢' : paused > 0 ? '⏸️' : '🟡';
+    const status = online
+      ? 'Operational — WhatsApp online'
+      : paused > 0
+        ? 'Paused — use /startbot to resume'
+        : 'Idle — no WhatsApp session online';
+    await send(
+      chatId,
+      [
+        `${icon} <b>BOT ALIVE</b>`,
+        RULE,
+        `▸ <b>Status</b> · ${status}`,
+        `▸ <b>Uptime</b> · ${uptimeText(process.uptime())}`,
+        `▸ <b>Version</b> · ${escapeHtml(config.version)}`,
+        `▸ <b>WhatsApp</b> · ${totals.connected} online / ${totals.sessions} linked (max ${totals.max})`,
+        `▸ <b>Time</b> · ${dateText()}`,
+      ].join('\n'),
+    );
+  }
+
+  async function stopBot(chatId) {
+    if (typeof manager.adminStopAll !== 'function') {
+      await send(chatId, '⚠️ This manager does not support /stopbot.');
+      return;
+    }
+    const count = manager.adminStopAll();
+    if (!count) {
+      await send(chatId, '📭 There is no active session to pause.');
+      return;
+    }
+    await send(
+      chatId,
+      [
+        '🛑 <b>BOT PAUSED</b>',
+        RULE,
+        `${count} session(s) paused. Auto-reconnect is off.`,
+        'Resume anytime with <code>/startbot</code> or by linking again via <code>/pair</code>.',
+      ].join('\n'),
+    );
+  }
+
+  async function startBot(chatId) {
+    if (typeof manager.adminStartAll !== 'function') {
+      await send(chatId, '⚠️ This manager does not support /startbot.');
+      return;
+    }
+    const count = await manager.adminStartAll();
+    if (!count) {
+      await send(chatId, '📭 No linked session to resume. Link a number with <code>/pair 24206…</code>.');
+      return;
+    }
+    await send(
+      chatId,
+      ['▶️ <b>RESUMING…</b>', RULE, `${count} session(s) are reconnecting to WhatsApp.`, 'Check <code>/alive</code> in a few seconds.'].join('\n'),
+    );
+  }
+
+  async function reportBug(chatId, userId, args) {
+    if (args.length < 5) {
+      await send(chatId, `🐞 <b>BUG REPORT</b>\n${RULE}\nDescribe the problem: <code>/xbug .sticker does not answer</code>`);
+      return;
+    }
+    ticketSeq += 1;
+    const ticket = `MX-${Date.now().toString(36).toUpperCase()}${ticketSeq}`;
+    const report = { ticket, at: new Date().toISOString(), from: String(userId), chat: String(chatId), text: args.slice(0, 1500) };
+    bugReports.unshift(report);
+    if (bugReports.length > MAX_BUG_REPORTS) bugReports.length = MAX_BUG_REPORTS;
+    logger.warn(`Telegram bug report ${ticket} : ${report.text}`);
+
+    const card = [
+      `🐞 <b>BUG REPORT</b> · <code>${ticket}</code>`,
+      RULE,
+      `▸ <b>From</b> · <code>${escapeHtml(userId)}</code>`,
+      `▸ <b>When</b> · ${dateText()}`,
+      '',
+      escapeHtml(report.text),
+    ].join('\n');
+    let delivered = 0;
+    for (const id of devChats()) {
+      if (String(id) === String(chatId)) continue;
+      if (await send(id, card)) delivered += 1;
+    }
+    await send(
+      chatId,
+      `✅ <b>Bug report sent</b> · ticket <code>${ticket}</code>${delivered ? `\nForwarded to ${delivered} developer chat(s).` : '\nSaved in the bot log.'}`,
+    );
+  }
+
+  async function spamNumber(chatId, args) {
+    const parts = args.split(/\s+/).filter(Boolean);
+    const digits = String(parts[0] || '').replace(/\D/g, '');
+    const count = Number(parts[1]);
+    const message = parts.slice(2).join(' ').trim();
+    if (digits.length < 8 || digits.length > 15 || !Number.isInteger(count) || count < 1 || count > 10 || !message) {
+      await send(
+        chatId,
+        [
+          '📨 <b>SPAM NUMBER</b>',
+          RULE,
+          'Usage: <code>/spamnumber &lt;number&gt; &lt;count 1-10&gt; &lt;message&gt;</code>',
+          'Example: <code>/spamnumber 242061234567 3 Hello 👋</code>',
+        ].join('\n'),
+      );
+      return;
+    }
+    if (typeof manager.adminSendTo !== 'function') {
+      await send(chatId, '⚠️ This manager does not support /spamnumber.');
+      return;
+    }
+    const result = await manager.adminSendTo(digits, message.slice(0, 1000), count);
+    if (!result || !result.sent) {
+      await send(chatId, `⚠️ <b>Nothing sent</b>\n${escapeHtml((result && result.error) || 'No connected WhatsApp session.')}`);
+      return;
+    }
+    await send(
+      chatId,
+      `📨 <b>MESSAGE SENT</b>\n${RULE}\n▸ <b>To</b> · <code>+${escapeHtml(digits)}</code>\n▸ <b>Count</b> · ${result.sent}×${result.botName ? `\n▸ <b>Via</b> · ${escapeHtml(result.botName)}` : ''}${result.error ? `\n▸ <b>Stopped early</b> · ${escapeHtml(result.error)}` : ''}`,
+    );
+  }
+
+  async function broadcast(chatId, args) {
+    const message = String(args || '').trim();
+    if (!message) {
+      await send(chatId, `📢 <b>BROADCAST</b>\n${RULE}\nUsage: <code>/broadcast Server maintenance at 22:00</code>`);
+      return;
+    }
+    if (typeof manager.adminBroadcast !== 'function') {
+      await send(chatId, '⚠️ This manager does not support /broadcast.');
+      return;
+    }
+    const result = await manager.adminBroadcast(message.slice(0, 2000));
+    if (!result || (!result.sent && !result.failed)) {
+      await send(chatId, `⚠️ <b>Nothing sent</b>\nNo WhatsApp session is online. Start one with <code>/startbot</code> or <code>/pair</code>.`);
+      return;
+    }
+    const lines = ['📢 <b>BROADCAST SENT</b>', RULE, `▸ <b>Delivered</b> · ${result.sent}`];
+    if (result.failed) lines.push(`▸ <b>Failed</b> · ${result.failed}`);
+    await send(chatId, lines.join('\n'));
+  }
+
+  /* ── callbacks (inline buttons) ──────────────────────────────────────── */
+
+  async function handleCallback(cb) {
+    if (!cb || !cb.id) return;
+    const data = String(cb.data || '');
+    const chatId = cb.message && cb.message.chat ? cb.message.chat.id : cb.from && cb.from.id;
+    const userId = cb.from ? cb.from.id : chatId;
+
+    if (data === 'cancel') {
+      const cancelled = cancelPending(chatId);
+      await answerCallback(cb.id, cancelled ? 'Pairing cancelled.' : 'Nothing to cancel.');
+      if (cb.message && cb.message.message_id && chatId) {
+        await call('editMessageReplyMarkup', { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      }
+      if (cancelled) await send(chatId, '✅ <b>Pairing cancelled.</b>');
+      return;
+    }
+
+    if (data === 'howto') {
+      await answerCallback(cb.id, 'Pairing steps');
+      await send(
+        chatId,
+        [
+          '🔗 <b>LINK A WHATSAPP NUMBER</b>',
+          RULE,
+          '1. Send <code>/pair 242061234567</code> (country code, no « + »).',
+          '2. Type the code I give you in WhatsApp.',
+          '3. Done — your bot goes online automatically.',
+        ].join('\n'),
+      );
+      return;
+    }
+
+    if (data === 'ping') {
+      const t0 = Date.now();
+      try {
+        await call('getMe');
+      } catch {
+        /* still report latency */
+      }
+      await answerCallback(cb.id, `⚡ Pong · ${Date.now() - t0} ms`);
+      return;
+    }
+
+    if (data === 'runtime') {
+      const totals = totalsOf();
+      await answerCallback(cb.id, `⏱ Uptime ${uptimeText(process.uptime())} · ${totals.connected}/${totals.sessions} online`);
+      return;
+    }
+
+    await answerCallback(cb.id);
+    if (chatId !== undefined) {
+      await send(chatId, `🤔 <b>Unknown action</b>\nType /help to see everything I can do.`);
+    }
+  }
+
+  /* ── message handling ────────────────────────────────────────────────── */
+
   async function handleMessage(msg) {
-    // On ne traite que le texte ; les bots sont ignorés.
+    // Text only; bots are ignored.
     if (!msg || !msg.chat || msg.from?.is_bot) return;
     const chatId = msg.chat.id;
+    const userId = String(msg.from?.id ?? chatId);
+    const isPrivate = msg.chat.type === 'private';
     const text = String(msg.text || '').trim();
     if (!text) return;
 
     const cmd = parseCommand(text);
     if (!cmd) {
-      if (msg.chat.type !== 'private') return;
-      await send(chatId, 'Envoie /pair suivi de ton numéro pour connecter WhatsApp, ou /aide pour l\'aide.');
+      if (isPrivate) {
+        await send(chatId, 'Type /help to see everything I can do, or <code>/pair 24206…</code> to link a number.');
+      }
       return;
     }
 
-    if (cmd.name === 'start' || cmd.name === 'help' || cmd.name === 'aide') {
-      await send(chatId, HELP_TEXT);
+    const name = { aide: 'help', annuler: 'cancel', stop: 'cancel' }[cmd.name] || cmd.name;
+
+    if (name === 'start') {
+      await startCard(chatId, msg.from);
       return;
     }
 
-    // Le code de jumelage est personnel : uniquement en discussion privée.
-    if (msg.chat.type !== 'private') {
-      await send(chatId, '🔒 Écris-moi en privé pour connecter ton WhatsApp.');
+    if (name === 'help') {
+      await send(chatId, helpText(isAdmin(userId)));
       return;
     }
 
-    if (cmd.name === 'pair') {
-      if (!cmd.args) {
-        await send(chatId, 'Envoie /pair suivi de ton numéro, indicatif pays inclus et sans « + ».\nExemple : /pair 242061234567');
+    if (name === 'id') {
+      await send(
+        chatId,
+        `🪪 <b>YOUR TELEGRAM ID</b>\n${RULE}\n▸ <b>User id</b> · <code>${escapeHtml(userId)}</code>\n▸ <b>Chat id</b> · <code>${escapeHtml(chatId)}</code>`,
+      );
+      return;
+    }
+
+    if (name === 'ping') {
+      await pingCard(chatId);
+      return;
+    }
+
+    if (name === 'runtime') {
+      await runtimeCard(chatId);
+      return;
+    }
+
+    if (name === 'writedev') {
+      await writeDev(chatId, userId, msg.from, cmd.args);
+      return;
+    }
+
+    // Pairing codes are personal: private chat only.
+    if (name === 'pair' || name === 'cancel') {
+      if (!isPrivate) {
+        await send(chatId, '🔒 <b>Private chat only</b>\nOpen a private chat with me to link your WhatsApp.');
         return;
       }
-      await pair(chatId, cmd.args);
+      if (name === 'cancel') {
+        const cancelled = cancelPending(chatId);
+        await send(chatId, cancelled ? '✅ <b>Pairing cancelled.</b>' : 'Nothing to cancel.');
+        return;
+      }
+      if (!cmd.args) {
+        await send(chatId, 'Send <code>/pair</code> followed by your number, country code included and no « + ».\nExample: <code>/pair 242061234567</code>');
+        return;
+      }
+      await pair(chatId, cmd.args, msg.from);
       return;
     }
 
-    if (cmd.name === 'annuler' || cmd.name === 'cancel' || cmd.name === 'stop') {
-      cancelPending(chatId);
-      await send(chatId, 'Jumelage en cours annulé.');
-      return;
+    if (ADMIN_COMMANDS.has(name)) {
+      if (!isAdmin(userId)) {
+        await send(chatId, '🔒 <b>Admins only</b>\nThis command is reserved for the bot administrators.');
+        return;
+      }
+      if (name === 'alive') return aliveCard(chatId);
+      if (name === 'listpair') return listPair(chatId);
+      if (name === 'delpair') return delPair(chatId, cmd.args);
+      if (name === 'stopbot') return stopBot(chatId);
+      if (name === 'startbot') return startBot(chatId);
+      if (name === 'xbug') return reportBug(chatId, userId, cmd.args);
+      if (name === 'spamnumber') return spamNumber(chatId, cmd.args);
+      if (name === 'broadcast') return broadcast(chatId, cmd.args);
     }
 
-    await send(chatId, 'Commande inconnue.\n/pair <numéro> · /annuler · /aide');
+    await send(chatId, '🤔 <b>Unknown command</b>\nType /help to see everything I can do.');
   }
 
   async function handleUpdate(update) {
+    if (update && update.callback_query) {
+      await handleCallback(update.callback_query);
+      return;
+    }
     const msg = (update && (update.message || update.edited_message)) || null;
     await handleMessage(msg);
   }
 
-  /* ── boucle getUpdates (long polling) ────────────────────────────────── */
+  /* ── getUpdates loop (long polling) ───────────────────────────────────── */
 
   async function pollLoop() {
     if (polling || stopped) return;
@@ -254,60 +915,65 @@ function createTelegram({ manager, logger, token, botUrl = '', apiBase = 'https:
       try {
         const updates = await call(
           'getUpdates',
-          { offset, timeout: POLL_TIMEOUT, allowed_updates: ['message'] },
+          { offset, timeout: POLL_TIMEOUT, allowed_updates: ['message', 'callback_query'] },
           { timeout: (POLL_TIMEOUT + 15) * 1000, signal: pollAbort.signal },
         );
         for (const update of updates || []) {
           offset = Math.max(offset, Number(update.update_id || 0) + 1);
-          handleUpdate(update).catch((error) => logger.warn('Telegram :', error.message));
+          handleUpdate(update).catch((error) => logger.warn('Telegram:', error.message));
         }
       } catch (error) {
         if (stopped) break;
-        logger.warn('Telegram getUpdates :', error.message);
+        logger.warn('Telegram getUpdates:', error.message);
         await new Promise((resolve) => setTimeout(resolve, 3000));
       }
     }
     polling = false;
   }
 
-  /* ── cycle de vie ────────────────────────────────────────────────────── */
+  /* ── lifecycle ───────────────────────────────────────────────────────── */
+
+  async function registerCommands() {
+    try {
+      await call('setMyCommands', { commands: PUBLIC_MENU });
+      for (const id of admins) {
+        await call('setMyCommands', {
+          commands: [...PUBLIC_MENU, ...ADMIN_MENU],
+          scope: { type: 'chat', chat_id: /^\d+$/.test(id) ? Number(id) : id },
+        }).catch(() => {});
+      }
+    } catch (error) {
+      logger.warn('Telegram setMyCommands:', error.message);
+    }
+  }
 
   async function start() {
     if (!token) {
-      logger.info('Telegram : TELEGRAM_BOT_TOKEN absent, jumelage via Telegram désactivé.');
+      logger.info('Telegram: TELEGRAM_BOT_TOKEN missing, Telegram pairing disabled.');
       return false;
     }
     if (typeof doFetch !== 'function') {
-      logger.warn('Telegram : fetch indisponible (Node.js 20+ requis).');
+      logger.warn('Telegram: fetch unavailable (Node.js 20+ required).');
       return false;
     }
     try {
       me = await call('getMe');
     } catch (error) {
-      logger.warn('Telegram : connexion impossible (jeton invalide ?) :', error.message);
+      logger.warn('Telegram: connection failed (invalid token?):', error.message);
       return false;
     }
     if (!publicUrl && me && me.username) publicUrl = `https://t.me/${me.username}`;
-    logger.info(`Telegram actif : @${(me && me.username) || 'bot'}${publicUrl ? ` · ${publicUrl}` : ''}`);
-    try {
-      await call('setMyCommands', {
-        commands: [
-          { command: 'start', description: 'Démarrer / aide' },
-          { command: 'pair', description: 'Connecter un numéro WhatsApp (ex. /pair 24206…)' },
-          { command: 'annuler', description: 'Annuler le jumelage en cours' },
-          { command: 'aide', description: 'Comment connecter WhatsApp' },
-        ],
-      });
-    } catch (error) {
-      logger.warn('Telegram setMyCommands :', error.message);
-    }
-    pollLoop().catch((error) => logger.error('Telegram :', error.message));
+    logger.info(
+      `Telegram active: @${(me && me.username) || 'bot'}${publicUrl ? ` · ${publicUrl}` : ''} · ${admins.length} admin(s)`,
+    );
+    await registerCommands();
+    pollLoop().catch((error) => logger.error('Telegram:', error.message));
     return true;
   }
 
   function stop() {
     stopped = true;
-    for (const chatId of [...pending.keys()]) cancelPending(chatId);
+    for (const chatId of [...pending.keys()]) cancelPending(chatId, true);
     if (pollAbort) pollAbort.abort();
   }
 
@@ -315,13 +981,17 @@ function createTelegram({ manager, logger, token, botUrl = '', apiBase = 'https:
     start,
     stop,
     handleUpdate,
+    isAdmin,
     get username() {
       return (me && me.username) || null;
     },
     get url() {
       return publicUrl;
     },
+    get bugReports() {
+      return bugReports.slice();
+    },
   };
 }
 
-module.exports = { createTelegram, parseCommand, prettyCode };
+module.exports = { createTelegram, parseCommand, prettyCode, escapeHtml, uptimeText };
