@@ -362,7 +362,19 @@ async function main() {
     mentioned: ['242060000002@s.whatsapp.net'],
     quotedParticipant: '242060000003@lid',
   });
-  assert(targets.length === 3 && targets.includes('242060000001') && targets.includes('242060000003'), 'resolveTargets : mention + réponse + numéro');
+  assert(targets.length === 1 && targets[0] === '242060000001', 'resolveTargets : un numéro tapé dans le texte prime (citation ignorée)');
+  const byMention = utils.resolveTargets({
+    argsText: 'kick',
+    mentioned: ['242060000002@s.whatsapp.net'],
+    quotedParticipant: '127823159287961@lid',
+  });
+  assert(byMention.length === 1 && byMention[0] === '242060000002', 'resolveTargets : mention sans numéro → la mention, pas la citation');
+  const byQuote = utils.resolveTargets({ argsText: 'kick', mentioned: [], quotedParticipant: '242060000003@s.whatsapp.net' });
+  assert(byQuote.length === 1 && byQuote[0] === '242060000003', 'resolveTargets : sans numéro ni mention → la personne citée');
+  // Cas réel signalé : .add 242053323191 tapé en répondant au message du bot
+  // (citation = LID du bot) ajoutait +127823159287961 au lieu de 242053323191.
+  const addTargets = utils.resolveTargets({ argsText: '242053323191', mentioned: [], quotedParticipant: '127823159287961@lid' });
+  assert(addTargets.length === 1 && addTargets[0] === '242053323191', '.add 242… en réponse : seul le numéro tapé est visé (pas le LID cité)');
   assert(utils.jidUser('242060000000:12@s.whatsapp.net') === '242060000000', 'jidUser : retire l\'appareil');
   assert(utils.cleanNumber('+242 06-000-0000') === '242060000000', 'cleanNumber : chiffres seuls');
   assert(utils.formatBytes(1536) === '1.5 Ko', 'formatBytes : 1536 → 1.5 Ko');

@@ -217,12 +217,17 @@ function uniqueNumbers(list) {
 }
 
 function resolveTargets({ argsText = '', mentioned = [], quotedParticipant = '' }) {
-  const found = [];
-  for (const jid of mentioned || []) found.push(jidUser(jid));
-  if (quotedParticipant) found.push(jidUser(quotedParticipant));
+  // 1. Un numéro tapé dans le texte est prioritaire : .add 242… doit viser
+  //    242…, même si le message répond à quelqu'un d'autre (le message cité
+  //    peut être celui du bot, donc un identifiant LID, pas un numéro).
   const numeric = String(argsText || '').match(/\d{8,15}/g) || [];
-  found.push(...numeric);
-  return uniqueNumbers(found);
+  if (numeric.length) return uniqueNumbers(numeric);
+  // 2. Sinon les membres mentionnés (@…).
+  const tagged = (mentioned || []).filter(Boolean).map(jidUser);
+  if (tagged.length) return uniqueNumbers(tagged);
+  // 3. Sinon la personne citée (réponse à son message).
+  if (quotedParticipant) return uniqueNumbers([jidUser(quotedParticipant)]);
+  return [];
 }
 
 function formatPhone(jid) {
