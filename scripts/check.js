@@ -733,6 +733,12 @@ async function main() {
       'Telegram : /start → photo du bot + carte de bienvenue avec boutons',
     );
 
+    const startMarkup = String(startPhotos[0]?.payload.reply_markup || '');
+    assert(
+      /"text":"📢 CHN · @DPLOIEMENT_DUN_BOT2","url":"https:\/\/t\.me\/DPLOIEMENT_DUN_BOT2"/.test(startMarkup),
+      'Telegram : bouton « CHN » (@DPLOIEMENT_DUN_BOT2) en bas du menu /start',
+    );
+
     await tgBot.handleUpdate(tgMsg(10, 10, '/start', 'private', { is_bot: true }));
     assert(photosTo(10).length === 1 && sentTo(10).length === 0 && paired.length === 0, 'Telegram : messages des bots ignorés');
 

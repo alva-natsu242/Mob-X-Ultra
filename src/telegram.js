@@ -143,6 +143,7 @@ function createTelegram({
   const base = `${apiBase}/bot${token}`;
   const admins = [...new Set(adminIds === undefined ? parseIdList(config.telegramAdminIds) : parseIdList([].concat(adminIds).join(',')))];
   const developerUrl = String(devUrl === undefined ? config.telegramDevUrl : devUrl || '');
+  const channelUrl = String(config.telegramChannelUrl || 'https://t.me/DPLOIEMENT_DUN_BOT2');
   const botPhoto = photoPath === undefined ? path.join(config.assetsDir, 'menu.jpg') : photoPath;
 
   let stopped = false;
@@ -388,6 +389,8 @@ function createTelegram({
         { text: '⏱ Runtime', callback_data: 'runtime' },
       ],
       [{ text: '👨‍💻 Developer', url: developerUrl }],
+      // Chaîne Telegram du bot, tout en bas du menu.
+      [{ text: '📢 CHN · @DPLOIEMENT_DUN_BOT2', url: channelUrl }],
     ],
   });
 
