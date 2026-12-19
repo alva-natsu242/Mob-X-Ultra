@@ -98,7 +98,7 @@ async function main() {
   assert(new Set(names).size === names.length, 'aucun nom en double');
   assert(registry.all.length === names.length, 'all = modules (menu compté une seule fois)');
   const counts = registry.counts();
-  const expected = { system: 20, privacy: 69, media: 24, group: 31, ai: 24, personal: 14, game: 6, fun: 10, compliment: 6 };
+  const expected = { system: 25, privacy: 41, chat: 11, media: 24, group: 33, ai: 25, personal: 20, game: 6, fun: 10, compliment: 6 };
   for (const [key, count] of Object.entries(expected)) {
     assert(counts[key] === count, `${key} : ${count} commandes (${counts[key]})`);
   }
@@ -112,6 +112,26 @@ async function main() {
     assert(Boolean(registry.get(name)), `commande accessible : ${name}`);
   }
   assert(registry.get('owner').name === 'owner', 'commande owner');
+  // Rangement : chaque commande dans la bonne rubrique + alias conservés.
+  assert(registry.get('idch').name === 'idch' && registry.get('idch').category === 'personal' && /newsletter/i.test(registry.get('idch').desc), '.idch : conversion d\'un lien de chaîne en identifiant newsletter (catégorie Personal)');
+  assert(registry.get('checkidch').name === 'idch' && registry.get('onwa').name === 'onwa', 'alias checkidch → idch et commande onwa (numéro inscrit sur WhatsApp)');
+  assert(registry.get('vv2').name === 'vv' && registry.get('vv').category === 'media', 'alias vv2 → vv (Media)');
+  assert(registry.get('groupadd').name === 'add' && registry.get('add').category === 'group', 'alias groupadd → add (Group)');
+  assert(registry.get('auto-react').name === 'autoreact' && registry.get('autoreact').category === 'privacy', 'alias auto-react → autoreact (Privacy)');
+  const placement = {
+    system: ['pair', 'clearsession', 'cleartmp', 'lang', 'debug', 'logs'],
+    privacy: ['autoreact', 'mode', 'setprefix', 'mypp', 'block', 'addsudo', 'postch', 'schedulestatus'],
+    chat: ['archive', 'chatpin', 'info', 'forward', 'edit', 'markread', 'read', 'unmutechat'],
+    media: ['sticker', 'qrcode', 'save', 'vv', 'lyrics', 'tiktok', 'shorturl', 'save'],
+    group: ['add', 'join', 'listgc', 'kick', 'grouplink', 'welcome'],
+    ai: ['photo', 'ai', 'imagine', 'sora'],
+    personal: ['calculate', 'genpass', 'base64', 'aza', 'url', 'usagetip', 'swgcmusic', 'lastseen', 'weather', 'translate', 'idch', 'onwa'],
+  };
+  for (const [category, list] of Object.entries(placement)) {
+    for (const name of list) {
+      assert(registry.get(name) && registry.get(name).category === category, `rangement : .${name} dans la rubrique ${category}`);
+    }
+  }
   assert(registry.get('s').name === 'sticker', 'alias s → sticker');
   assert(registry.get('tt').name === 'tiktok', 'alias tt → tiktok');
   assert(registry.get('calc').name === 'calculate', 'alias calc → calculate');
@@ -134,7 +154,7 @@ async function main() {
   const main = registry.getMainMenu(ctx);
   assert(main.startsWith('╭────────────────╮\n> ✦  M O B - X - U L T R A  ✦\n> .\n> ▸ User : '), 'en-tête du menu conforme au modèle');
   assert(main.includes('> ▸ Owner : natsu') && main.includes('> ▸ Botnam : MobXUltra') && main.includes('> ▸ Runtime : ') && main.includes('> ▸ Version : 2.0'), 'lignes Owner / Botnam / Runtime / Version 2.0');
-  for (const title of ['𝗦𝘆𝘀𝘁𝗲𝗺', '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', '𝗠𝗲𝗱𝗶𝗮', '𝗚𝗿𝗼𝘂𝗽', 'AI', '𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹', '𝗚𝗮𝗺𝗲', '𝗔𝗱𝘃𝗲𝗿', '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁']) {
+  for (const title of ['𝗦𝘆𝘀𝘁𝗲𝗺', '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', '𝗖𝗵𝗮𝘁', '𝗠𝗲𝗱𝗶𝗮', '𝗚𝗿𝗼𝘂𝗽', 'AI', '𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹', '𝗚𝗮𝗺𝗲', '𝗔𝗱𝘃𝗲𝗿', '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁']) {
     assert(main.includes(`╭──⫷⫸ ${title} ⫷⫸──╮`), `bloc ${title} présent`);
   }
   assert(main.includes('│☇ .ping') && main.includes('│☇ .hug') && main.includes('│☇ .tiktok/tt'), 'les commandes sont listées sous la forme « │☇ .nom »');
@@ -544,6 +564,56 @@ async function main() {
       'repli .menu : photo + menu entier en légende (un seul message) puis bouton PAIR',
     );
 
+    // Bouton « Copier » : .genpass renvoie un message interactif avec un bouton
+    // cta_copy dont la valeur copiée est exactement le mot de passe affiché.
+    sent.length = 0;
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5COPY1' },
+        message: { conversation: '.genpass 20' },
+      },
+      { selfChat: true },
+    );
+    const copyMsg = sent[0]?.content?.interactiveMessage;
+    const copyBtn = copyMsg?.buttons?.find((b) => b?.name === 'cta_copy');
+    let copyParams = null;
+    try {
+      copyParams = JSON.parse(copyBtn?.buttonParamsJson || '{}');
+    } catch {
+      copyParams = null;
+    }
+    const shownPass = (String(copyMsg?.title || '').match(/`([^`]+)`/) || [])[1] || '';
+    assert(
+      sent.length === 1 &&
+        Boolean(copyMsg) &&
+        shownPass.length === 20 &&
+        copyParams &&
+        copyParams.copy_code === shownPass &&
+        /copier/i.test(String(copyParams.display_text || '')) &&
+        copyMsg.title.includes(shownPass) &&
+        copyMsg.contextInfo?.stanzaId === 'BAE5COPY1',
+      '.genpass : message interactif avec bouton « Copier » (cta_copy = mot de passe affiché)',
+    );
+
+    // Repli : si WhatsApp refuse le bouton, le texte part normalement.
+    sent.length = 0;
+    bot.sock.sendMessage = async (jid, content, options) => {
+      if (content.interactiveMessage) throw new Error('bouton refusé');
+      return realSend(jid, content, options);
+    };
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5COPY2' },
+        message: { conversation: '.genpass 20' },
+      },
+      { selfChat: true },
+    );
+    bot.sock.sendMessage = realSend;
+    assert(
+      sent.length === 1 && typeof sent[0].content.text === 'string' && /Mot de passe/.test(sent[0].content.text),
+      'bouton « Copier » refusé : repli sur le texte simple',
+    );
+
     sent.length = 0;
     await bot.onMessagesUpsert({
       type: 'notify',
@@ -753,6 +823,13 @@ async function main() {
     'style : fond blanc (--bg #ffffff) avec lignes noires légères floutées (body::before) et cartes blanches conservées',
   );
   assert(
+    /\.code\s*\{[\s\S]*?background:\s*linear-gradient\(180deg,\s*#10172b,\s*#05070f\)/.test(css) &&
+      /\.code\s*\{[\s\S]*?color:\s*#ffffff/.test(css) &&
+      /\.code\s*\{[\s\S]*?border:\s*1\.5px dashed rgba\(255,\s*255,\s*255/.test(css) &&
+      !/\.code\s*\{[^}]*color:\s*var\(--blue\)/.test(css),
+    'site : tableau du code de jumelage en noir (#10172b → #05070f) avec le code en blanc',
+  );
+  assert(
     /<span class="brand-word"><span class="bw-mob">Mob<\/span><span class="bw-x">-X-<\/span><span class="bw-ultra">Ultra<\/span><\/span>/.test(html) &&
       /\.bw-mob,\s*\n?\.bw-ultra\s*\{[\s\S]{0,80}?color:\s*#070b1a/.test(css) &&
       /\.bw-x\s*\{[\s\S]{0,220}?background:\s*linear-gradient\(135deg, #2f7bff/.test(css) &&
@@ -881,6 +958,195 @@ async function main() {
     `app.js : clés I18N fr/en identiques (${siteFrKeys.length} clés)`,
   );
 
+  /* 6 bis. Téléchargements en cascade : davidcyril → drextrash → cobalt --- */
+  section('Téléchargements');
+  {
+    const { createDownloads, DAVIDCYRIL_URL, DREXTRASH_URL } = require('../src/downloads');
+    const make = (handlers, env = {}) => {
+      const calls = [];
+      const dl = createDownloads({
+        env: () => ({ davidcyrilKey: '', cobaltUrl: '', cobaltKey: '', ...env }),
+        getJson: async (url, opts = {}) => {
+          calls.push({ url, opts });
+          for (const [pattern, handler] of handlers) {
+            if (pattern.test(url)) {
+              const value = typeof handler === 'function' ? handler(url, opts) : handler;
+              if (value instanceof Error) throw value;
+              return value;
+            }
+          }
+          throw new Error('HTTP 404');
+        },
+        getBuffer: async () => ({ buffer: Buffer.from('abc'), type: 'audio/mpeg' }),
+      });
+      return { dl, calls };
+    };
+    const yt = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+
+    // Audio : davidcyril en premier (drextrash n'est pas appelé).
+    const firstTry = make([[new RegExp(`^${DAVIDCYRIL_URL}`), { success: true, result: { title: 'Titre', download: 'https://dl.test/a.mp3' } }]]);
+    const a = await firstTry.dl.ytAudio(yt);
+    assert(
+      a && a.source === 'davidcyril' && a.url === 'https://dl.test/a.mp3' && a.title === 'Titre' &&
+        firstTry.calls.length === 1 && firstTry.calls[0].url.startsWith(`${DAVIDCYRIL_URL}/download/y2mate/mp3`),
+      'cascade : audio → davidcyril en premier (une seule source appelée)',
+    );
+
+    // Clé davidcyril : en-tête X-API-Key (jamais dans le code).
+    const keyed = make([[/davidcyril/, { success: true, result: { download: 'https://dl.test/k.mp3' } }]], { davidcyrilKey: 'dc-secret' });
+    await keyed.dl.ytAudio(yt);
+    const plain = make([[/davidcyril/, { success: true, result: { download: 'https://dl.test/k.mp3' } }]]);
+    await plain.dl.ytAudio(yt);
+    assert(
+      keyed.calls[0].opts.headers['x-api-key'] === 'dc-secret' && !('x-api-key' in (plain.calls[0].opts.headers || {})) &&
+        config.davidcyrilKey === String(process.env.DAVIDCYRIL_API_KEY || '').trim(),
+      'cascade : DAVIDCYRIL_API_KEY envoyée dans l\'en-tête X-API-Key (absente si non configurée)',
+    );
+
+    // davidcyril en échec → drextrash.
+    const second = make([
+      [/davidcyril/, { success: false, message: 'no' }],
+      [/drextrash/, { status: true, result: { title: 'T2', channel: 'Ch', download_url: 'https://dl.test/b.mp3' } }],
+    ]);
+    const b = await second.dl.ytAudio(yt);
+    assert(
+      b && b.source === 'drextrash' && b.url === 'https://dl.test/b.mp3' && b.author === 'Ch' &&
+        second.calls.length === 2 && second.calls[0].url.includes('davidcyril') && second.calls[1].url.includes(`${DREXTRASH_URL}/downloader/ytmp3?url=`),
+      'cascade : davidcyril en échec → drextrash /downloader/ytmp3',
+    );
+
+    // davidcyril + drextrash en échec → cobalt (POST audio MP3 avec jeton).
+    const third = make(
+      [
+        [/davidcyril/, new Error('HTTP 500')],
+        [/drextrash/, new Error('HTTP 503')],
+        [/cobalt\.test/, { status: 'tunnel', url: 'https://dl.test/c.mp3' }],
+      ],
+      { cobaltUrl: 'https://cobalt.test', cobaltKey: 'ck-123' },
+    );
+    const c = await third.dl.ytAudio(yt);
+    const cobaltCall = third.calls[2] || { opts: {} };
+    let cbody = {};
+    try {
+      cbody = JSON.parse(cobaltCall.opts.body || '{}');
+    } catch {
+      cbody = {};
+    }
+    assert(
+      c && c.source === 'cobalt' && c.url === 'https://dl.test/c.mp3' && cobaltCall.opts.method === 'POST' &&
+        cobaltCall.opts.headers.authorization === 'Api-Key ck-123' && cbody.url === yt && cbody.downloadMode === 'audio' && cbody.audioFormat === 'mp3' &&
+        cobaltCall.url === 'https://cobalt.test/',
+      'cascade : davidcyril + drextrash en échec → cobalt (POST audio MP3, jeton Api-Key)',
+    );
+
+    // Tout en échec, cobalt non configuré → null, sans exception.
+    const fourth = make([[/davidcyril/, new Error('x')], [/drextrash/, new Error('y')]]);
+    const d = await fourth.dl.ytAudio(yt);
+    assert(d === null && fourth.calls.length === 2, 'cascade : tout en échec (cobalt non configuré) → null sans exception');
+
+    // Titre → recherche YouTube (drextrash) puis davidcyril avec le lien trouvé.
+    const byName = make([
+      [/search\/youtube/, { status: true, result: { results: [{ videoId: 'abc12345678', title: 'Faded', channel: 'Alan Walker', duration: '3:32', url: 'https://www.youtube.com/watch?v=abc12345678' }] } }],
+      [/davidcyril/, { success: true, result: { title: 'Faded', download: 'https://dl.test/faded.mp3' } }],
+    ]);
+    const e = await byName.dl.ytAudio('faded alan walker');
+    assert(
+      e && e.source === 'davidcyril' && e.url === 'https://dl.test/faded.mp3' &&
+        byName.calls[0].url === `${DREXTRASH_URL}/search/youtube?q=faded%20alan%20walker` &&
+        byName.calls[1].url.includes(encodeURIComponent('https://www.youtube.com/watch?v=abc12345678')),
+      'cascade : recherche par titre → lien vidéo trouvé → audio davidcyril',
+    );
+    const searched = await byName.dl.searchYoutube('faded alan walker', 3);
+    assert(searched.length === 1 && searched[0].id === 'abc12345678' && searched[0].channel === 'Alan Walker', 'cascade : recherche YouTube normalisée (id, titre, chaîne, lien)');
+
+    // Vidéo : davidcyril en échec → drextrash /downloader/ytmp4 ; puis cobalt (video 720).
+    const vd = make([[/davidcyril/, { success: false }], [/drextrash/, { status: true, result: { title: 'V', download_url: 'https://dl.test/v.mp4' } }]]);
+    const v1 = await vd.dl.ytVideo(yt);
+    assert(
+      v1 && v1.source === 'drextrash' && v1.url === 'https://dl.test/v.mp4' && vd.calls[1].url.includes(`${DREXTRASH_URL}/downloader/ytmp4?url=`),
+      'cascade : vidéo → drextrash /downloader/ytmp4 après échec davidcyril',
+    );
+    const vc = make(
+      [
+        [/davidcyril/, new Error('x')],
+        [/drextrash/, new Error('y')],
+        [/cobalt\.test/, { status: 'redirect', url: 'https://dl.test/cv.mp4' }],
+      ],
+      { cobaltUrl: 'https://cobalt.test/' },
+    );
+    const v2 = await vc.dl.ytVideo(yt, { quality: '720' });
+    let vbody = {};
+    try {
+      vbody = JSON.parse(vc.calls[2].opts.body || '{}');
+    } catch {
+      vbody = {};
+    }
+    assert(
+      v2 && v2.source === 'cobalt' && v2.url === 'https://dl.test/cv.mp4' && vbody.downloadMode === 'video' && vbody.videoQuality === '720' && vbody.youtubeVideoContainer === 'mp4',
+      'cascade : vidéo → cobalt (downloadMode video, qualité 720)',
+    );
+
+    // TikTok : formes de réponses davidcyril et drextrash (imbriquée).
+    const tk = make([[/davidcyril/, { success: true, result: { video: 'https://cdn.test/v.mp4', music: 'https://cdn.test/m.mp3', author: { nickname: 'chee' }, desc: 'demo' } }]]);
+    const t = await tk.dl.tiktok('https://vm.tiktok.com/ZMkMuEmmd');
+    assert(
+      t && t.source === 'davidcyril' && t.url === 'https://cdn.test/v.mp4' && t.author === 'chee' && t.music === 'https://cdn.test/m.mp3' && t.title === 'demo',
+      'cascade : tiktok → davidcyril (vidéo, musique, auteur)',
+    );
+    const tk2 = make([[/davidcyril/, { success: false }], [/drextrash/, { status: true, result: { result: { play: 'https://cdn.test/play.mp4', title: 'tt', author: 'bob' } } }]]);
+    const t2 = await tk2.dl.tiktok('https://vm.tiktok.com/x');
+    assert(t2 && t2.source === 'drextrash' && t2.url === 'https://cdn.test/play.mp4' && t2.author === 'bob', 'cascade : tiktok → drextrash (résultat imbriqué result.result.play)');
+
+    // Facebook (downloads.hd / sd) et Spotify (DownloadLink à la racine).
+    const fb = make([[/davidcyril/, { success: true, result: { title: 'Facebook Video', downloads: { sd: { url: 'https://cdn.test/sd.mp4' }, hd: { url: 'https://cdn.test/hd.mp4' } } } }]]);
+    const f = await fb.dl.facebook('https://www.facebook.com/watch/?v=1');
+    assert(f && f.source === 'davidcyril' && f.url === 'https://cdn.test/hd.mp4', 'cascade : facebook → davidcyril (downloads.hd)');
+    const sp = make([[/davidcyril/, { success: true, title: 'Track', artist: 'Artist', DownloadLink: 'https://cdn.test/s.mp3' }]]);
+    const s1 = await sp.dl.spotify('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT');
+    assert(s1 && s1.source === 'davidcyril' && s1.url === 'https://cdn.test/s.mp3' && s1.title === 'Track' && s1.author === 'Artist', 'cascade : spotify → davidcyril (DownloadLink à la racine)');
+    const sp2 = make([[/davidcyril/, { success: false }], [/drextrash/, { status: true, result: { download_url: 'https://cdn.test/s2.mp3', title: 'Track2' } }]]);
+    const s2 = await sp2.dl.spotify('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT');
+    assert(s2 && s2.source === 'drextrash' && s2.url === 'https://cdn.test/s2.mp3', 'cascade : spotify → drextrash si davidcyril échoue');
+
+    // Paroles : « Artiste - Titre » découpé en t= et a= pour davidcyril, repli drextrash.
+    const ly = make([[/davidcyril/, { title: 'Faded', artist: 'Alan Walker', lyrics: 'You were the shadow' }]]);
+    const l = await ly.dl.lyrics('Alan Walker - Faded');
+    assert(
+      l && l.source === 'davidcyril' && l.lyrics === 'You were the shadow' && ly.calls[0].url === `${DAVIDCYRIL_URL}/lyrics?t=Faded&a=Alan%20Walker`,
+      'cascade : paroles → davidcyril (artiste - titre découpé en t= et a=)',
+    );
+    const ly2 = make([[/davidcyril/, { success: false, status: 500 }], [/drextrash/, { status: true, result: { title: 'Faded', artist: 'Alan Walker', lyrics: 'Where are you now' } }]]);
+    const l2 = await ly2.dl.lyrics('faded alan walker');
+    assert(l2 && l2.source === 'drextrash' && l2.lyrics === 'Where are you now' && ly2.calls.length === 2 && ly2.calls[1].url.includes('/lyrics?q='), 'cascade : paroles → drextrash si davidcyril échoue');
+    assert((await make([[/davidcyril/, new Error('x')], [/drextrash/, new Error('y')]]).dl.lyrics('inconnu')) === null, 'cascade : paroles introuvables → null (repli lrclib dans la commande)');
+
+    // Fichier trop lourd : erreur tooBig (la commande renvoie le lien à copier).
+    const big = createDownloads({ getBuffer: async () => ({ buffer: Buffer.alloc(11), type: 'audio/mpeg' }) });
+    let tooBig = false;
+    try {
+      await big.downloadBuffer('https://dl.test/x', { max: 10 });
+    } catch (error) {
+      tooBig = Boolean(error.tooBig);
+    }
+    assert(tooBig, 'downloadBuffer : fichier au-delà de la limite → erreur tooBig (lien de repli)');
+
+    // Commandes branchées sur la cascade.
+    const mediaSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'commands', 'media.js'), 'utf8');
+    assert(
+      ['downloads.tiktok(', 'downloads.instagram(', 'downloads.facebook(', 'downloads.spotify(', 'downloads.lyrics(', 'downloads.ytAudio(', 'downloads.ytVideo('].every((call) => mediaSrc.includes(call)) &&
+        !mediaSrc.includes('tikwm.com'),
+      'media : tiktok, instagram, fb, spotify, lyrics, play/ytmp3 et ytmp4 passent par la cascade (plus de tikwm)',
+    );
+    assert(
+      registry.get('play').category === 'media' && /audio/i.test(registry.get('play').desc) &&
+        registry.get('ytmp3').category === 'media' && /MP3/.test(registry.get('ytmp3').desc) &&
+        registry.get('ytmp4').category === 'media' && /MP4/.test(registry.get('ytmp4').desc),
+      'play / ytmp3 / ytmp4 : téléchargent réellement l\'audio ou la vidéo',
+    );
+    // Aucune clé en dur dans le code source.
+    assert(!/x-api-key['"]?\s*[:=]\s*['"][A-Za-z0-9_-]{12,}/i.test(fs.readFileSync(path.join(__dirname, '..', 'src', 'downloads.js'), 'utf8')), 'downloads.js : aucune clé d\'API en dur');
+  }
+
   /* 7. Communauté : chaînes suivies + groupe rejoint -------------------- */
   section('Chaînes et groupe');
   const { parseChannels, parseInviteCode } = require('../src/config');
@@ -984,6 +1250,17 @@ async function main() {
       },
     });
     assert(alreadyBot.store.groupJoined('GROUPECONFLIT22'), 'joinCommunity : « conflict » (déjà membre) → marqué rejoint');
+    config.autoChannels = ['120363000000000001@newsletter'];
+    config.autoGroupInvite = '';
+    await alreadyBot.joinCommunity({
+      newsletterFollow: async () => {
+        throw new Error('conflict');
+      },
+    });
+    assert(
+      alreadyBot.store.channelJoined('120363000000000001@newsletter'),
+      'joinCommunity : chaîne déjà suivie (« conflict ») → marquée suivie',
+    );
 
     // onReady : bienvenue puis communauté.
     const readyBot = new MobXBot({ logger, dataDir: path.join(joinTmp, 'bot-ready'), ownerNumber: '242060000004' });
@@ -1105,14 +1382,28 @@ async function main() {
     );
 
     const startMarkup = String(startPhotos[0]?.payload.reply_markup || '');
+    const panelRows = JSON.parse(startMarkup || '{}').inline_keyboard || [];
+    const panelButtons = panelRows.flat();
     assert(
-      /"text":"📢 CHN · @DPLOIEMENT_DUN_BOT2","url":"https:\/\/t\.me\/DPLOIEMENT_DUN_BOT2"/.test(startMarkup),
-      'Telegram : bouton « CHN » (@DPLOIEMENT_DUN_BOT2) en bas du menu /start',
+      panelRows.length === 3 &&
+        panelRows.every((row) => row.length === 2) &&
+        panelButtons.map((b) => b.text).join('|') === '🔗 PAIR|🛒 BUY|⚡ PING|⏱ RUN|👨‍💻 DEV|📢 CHN' &&
+        panelButtons.every((b) => b.text.replace(/[^A-Z]/g, '').length <= 4),
+      'Telegram : menu /start → 6 boutons courts (abréviations) sur 3 rangées de 2',
     );
     assert(
-      /"text":"🛒 BUY FILE","callback_data":"buy"/.test(startMarkup) &&
-        startMarkup.indexOf('BUY FILE') < startMarkup.indexOf('DPLOIEMENT_DUN_BOT2'),
-      'Telegram : bouton « 🛒 BUY FILE » dans le menu /start (au-dessus de CHN)',
+      /"text":"📢 CHN","url":"https:\/\/t\.me\/DPLOIEMENT_DUN_BOT2"/.test(startMarkup),
+      'Telegram : bouton « 📢 CHN » (lien de la chaîne) en bas du menu /start',
+    );
+    assert(
+      /"text":"🛒 BUY","callback_data":"buy"/.test(startMarkup) &&
+        panelRows[0][0].callback_data === 'howto' &&
+        startMarkup.indexOf('🛒 BUY') < startMarkup.indexOf('📢 CHN'),
+      'Telegram : bouton « 🛒 BUY » à côté de PAIR, au-dessus de CHN',
+    );
+    assert(
+      sentTo(10).length === 0 && photosTo(10).length === 1,
+      'Telegram : /start → un seul message (pas de second menu envoyé)',
     );
 
     await tgBot.handleUpdate(tgMsg(10, 10, '/start', 'private', { is_bot: true }));
@@ -1137,6 +1428,14 @@ async function main() {
     assert(
       /\/broadcast/.test(lastTo(90001)) && /\/listpair/.test(lastTo(90001)) && /\/alive/.test(lastTo(90001)) && /\/xbug/.test(lastTo(90001)) && /\/stopbot/.test(lastTo(90001)),
       'Telegram : /help admin → commandes admin listées',
+    );
+    const helpCard = lastTo(90001);
+    assert(
+      /『 LOGIN MENU 』[\s\S]*『 PUBLIC MENU 』[\s\S]*『 ADMIN MENU 』/.test(helpCard) &&
+        ['login', 'pair', 'cancel', 'id', 'start', 'help', 'ping', 'runtime', 'writedev', 'alive', 'listpair', 'delpair', 'stopbot', 'startbot', 'xbug', 'spamnumber', 'broadcast', 'adduser', 'deluser', 'users', 'linkuser'].every((c) => new RegExp(`» /${c}\\b`).test(helpCard)) &&
+        /◈ Name : /.test(helpCard) && /◈ Owner : /.test(helpCard) && /◈ Version : /.test(helpCard) && /◈ Status : /.test(helpCard) && /◈ Prefix : \[ \. \]/.test(helpCard) &&
+        /╭─+ ⋄ ─+╮/.test(helpCard) && /╰─+ ⋄ ─+╯/.test(helpCard) && /『 ADMIN MENU 』/.test(lastTo(10)) === false,
+      'Telegram : /help → carte style Dentsu (en-tête + LOGIN MENU + PUBLIC MENU + ADMIN MENU pour un admin, toutes les commandes listées)',
     );
 
     // /id, /ping, /runtime.
@@ -1169,6 +1468,16 @@ async function main() {
       sentTo(10).filter((t) => /WXYZ-9876/.test(t)).length === 1 && sentTo(10).some((t) => /PAIRING CODE/.test(t) && /WXYZ-9876/.test(t)),
       'Telegram : code de jumelage envoyé une seule fois (ABCD-1234)',
     );
+    {
+      const codeMsg = tgCalls.find((c) => c.method === 'sendMessage' && c.payload.chat_id === 10 && /PAIRING CODE/.test(String(c.payload.text)));
+      const rows = codeMsg?.payload?.reply_markup?.inline_keyboard || [];
+      const copyBtn = rows.flat().find((b) => b && b.copy_text);
+      const cancelBtn = rows.flat().find((b) => b && b.callback_data === 'cancel');
+      assert(
+        Boolean(codeMsg) && copyBtn && copyBtn.copy_text.text === 'WXYZ-9876' && /copy/i.test(copyBtn.text) && Boolean(cancelBtn),
+        'Telegram : bouton « Copy code » (copy_text = WXYZ-9876) sur le message du code de jumelage, avec Cancel',
+      );
+    }
 
     tgAttempts.get('att1').connected = true;
     tgAttempts.get('att1').state = 'connected';
@@ -1259,9 +1568,13 @@ async function main() {
     const buyMarkup = JSON.stringify(tgCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === 10).at(-1)?.payload.reply_markup || {});
     assert(
       /BUY FILE/.test(lastTo(10)) &&
+        /@Natsu_or_Dentsu/.test(lastTo(10)) &&
+        /242 05 332 3191/.test(lastTo(10)) &&
         /"url":"https:\/\/t\.me\/Natsu_or_Dentsu"/.test(buyMarkup) &&
-        /"url":"https:\/\/wa\.me\/242053323191"/.test(buyMarkup),
-      'Telegram : bouton BUY FILE → contacts Telegram (t.me/Natsu_or_Dentsu) et WhatsApp (242053323191)',
+        /"url":"https:\/\/wa\.me\/242053323191"/.test(buyMarkup) &&
+        /"text":"✈️ TG"/.test(buyMarkup) &&
+        /"text":"💬 WA"/.test(buyMarkup),
+      'Telegram : bouton BUY → contacts dans le texte, boutons courts TG (t.me/Natsu_or_Dentsu) et WA (242053323191)',
     );
     await tgBot.handleUpdate({ callback_query: { id: 'cb2', data: 'ping', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
     assert(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'cb2' && /Pong/.test(c.payload.text || '')), 'Telegram : bouton « Ping » → popup Pong');
@@ -1374,9 +1687,16 @@ async function main() {
     const siteHost = config.pairUrl.replace(/^https?:\/\//, '');
     try {
       await lockBot.handleUpdate(lockMsg(100, '/start'));
+      const lockStartPhotos = lockCalls.filter((c) => c.method === 'sendPhoto' && String(c.payload.chat_id) === '100');
+      const lockCaption = String(lockStartPhotos[0]?.payload?.caption || '');
       assert(
-        lockTexts(100).some((t) => /Login required before pairing/.test(t) && t.includes(siteHost) && /\/login/.test(t) && /no email, no Google/.test(t)),
-        'Telegram : /start rappelle de se connecter sur le site (nom + mot de passe, sans Google) avant de jumeler',
+        lockStartPhotos.length === 1 &&
+          lockTexts(100).length === 0 &&
+          /MOB-X-ULTRA/.test(lockCaption) &&
+          lockCaption.includes(siteHost) &&
+          /\/login/.test(lockCaption) &&
+          /Login first/.test(lockCaption),
+        'Telegram : /start verrouillé → un seul message (carte) avec le rappel de connexion dans la légende',
       );
       await lockBot.handleUpdate(lockMsg(100, '/pair 242061234567'));
       assert(
@@ -1384,7 +1704,14 @@ async function main() {
         'Telegram : /pair refusé tant que le compte ne s\'est pas connecté sur le site',
       );
       await lockBot.handleUpdate({ callback_query: { id: 'lcb1', data: 'howto', from: { id: 100 }, message: { chat: { id: 100, type: 'private' }, message_id: 5 } } });
-      assert(/Login required before pairing/.test(lockLast(100)) && !/LINK A WHATSAPP NUMBER/.test(lockLast(100)), 'Telegram : bouton « Link a number » renvoie aussi vers la connexion site');
+      assert(
+        /Login required before pairing/.test(lockLast(100)) &&
+          lockLast(100).includes(siteHost) &&
+          /\/login/.test(lockLast(100)) &&
+          /no email, no Google/.test(lockLast(100)) &&
+          !/LINK A WHATSAPP NUMBER/.test(lockLast(100)),
+        'Telegram : bouton « 🔗 PAIR » (verrouillé) → étapes de connexion site (nom + mot de passe, sans Google) dans un seul message',
+      );
 
       // Comptes : création par l'admin uniquement.
       await lockBot.handleUpdate(lockMsg(100, '/adduser client secret123'));
@@ -1411,6 +1738,48 @@ async function main() {
       );
       await lockBot.handleUpdate(lockMsg(100, '/pair 242061234567'));
       assert(lockPaired.length === 1 && lockPaired[0] === '242061234567' && /Generating a pairing code/.test(lockLast(100)), 'Telegram : /pair autorisé après connexion détectée');
+
+      // Connexion directe dans Telegram : /login <nom> <mot de passe> (mêmes identifiants que le site).
+      await lockBot.handleUpdate(lockMsg(90001, '/adduser direct secret123'));
+      const directMsg = (text, id) => ({ message: { message_id: id, chat: { id: 150, type: 'private' }, from: tgFrom(150), text } });
+      await lockBot.handleUpdate(directMsg('/login direct mauvais123', 777));
+      assert(
+        /Wrong name or password/.test(lockLast(150)) && !tgAccounts.get('direct').telegramId && !tgAccounts.isLoggedInRecently('direct'),
+        'Telegram : /login <nom> <mauvais mot de passe> → refusé, discussion non liée',
+      );
+      assert(
+        lockCalls.some((c) => c.method === 'deleteMessage' && c.payload.message_id === 777),
+        'Telegram : le message contenant le mot de passe est supprimé',
+      );
+      await lockBot.handleUpdate(directMsg('/login direct secret123', 778));
+      const directTexts = lockTexts(150);
+      const directCard = directTexts.at(-1) || '';
+      assert(
+        directTexts.some((t) => /Logged in!/.test(t)) && tgAccounts.get('direct').telegramId === '150' && tgAccounts.isLoggedInRecently('direct') &&
+          lockCalls.some((c) => c.method === 'deleteMessage' && c.payload.message_id === 778),
+        'Telegram : /login <nom> <mot de passe> → connexion directe, discussion liée, jumelage débloqué',
+      );
+      assert(
+        /『 LOGIN MENU 』/.test(directCard) && /『 PUBLIC MENU 』/.test(directCard) && !/『 ADMIN MENU 』/.test(directCard) &&
+          /◈ Name : /.test(directCard) && /◈ Status : Ready/.test(directCard) && /◈ Chat : direct · online/.test(directCard) &&
+          /» \/pair 24206…/.test(directCard) && /» \/login &lt;name&gt; &lt;password&gt;/.test(directCard),
+        'Telegram : la carte du menu (style Dentsu) est envoyée juste après la connexion : LOGIN + PUBLIC, statut Ready, compte en ligne',
+      );
+      await lockBot.handleUpdate(lockMsg(150, '/pair 242061111111'));
+      assert(lockPaired.length === 2 && lockPaired[1] === '242061111111' && /Generating a pairing code/.test(lockLast(150)), 'Telegram : /pair autorisé après /login direct');
+      // Le mot de passe n'est jamais renvoyé dans une réponse.
+      assert(!lockTexts(150).some((t) => t.includes('secret123')), 'Telegram : aucun message du bot ne répète le mot de passe');
+
+      // Trop d'essais : 10 échecs sur 10 minutes → pause (même avec le bon mot de passe).
+      await lockBot.handleUpdate(lockMsg(90001, '/adduser essais secret123'));
+      const tryMsg = (text) => ({ message: { chat: { id: 160, type: 'private' }, from: tgFrom(160), text } });
+      for (let i = 0; i < 10; i += 1) await lockBot.handleUpdate(tryMsg(`/login essais faux${i}`));
+      assert(/Wrong name or password/.test(lockLast(160)) && !tgAccounts.get('essais').telegramId, 'Telegram : 10 échecs de /login → refusés');
+      await lockBot.handleUpdate(tryMsg('/login essais secret123'));
+      assert(/Too many attempts/.test(lockLast(160)) && !tgAccounts.get('essais').telegramId, 'Telegram : après 10 échecs, /login est bloqué quelques minutes');
+      // /login sans argument : les deux méthodes sont rappelées.
+      await lockBot.handleUpdate(tryMsg('/login'));
+      assert(/\/login &lt;name&gt; &lt;password&gt;/.test(lockLast(160)) && /\/login &lt;name&gt;/.test(lockLast(160)), 'Telegram : /login seul rappelle les deux méthodes (directe ou après le site)');
 
       // Un autre compte ne peut pas prendre la discussion déjà reliée.
       await lockBot.handleUpdate(lockMsg(90001, '/adduser autre secret123'));

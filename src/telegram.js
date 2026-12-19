@@ -48,7 +48,7 @@ const RULE = '───────────────';
 /* Public commands shown in the Telegram command menu. */
 const PUBLIC_MENU = [
   { command: 'start', description: 'Open the control panel' },
-  { command: 'login', description: 'Link this chat to your site account (/login <name>)' },
+  { command: 'login', description: 'Log in with your site account (/login <name> <password>)' },
   { command: 'pair', description: 'Link a WhatsApp number (ex. /pair 24206…)' },
   { command: 'runtime', description: 'Live uptime and session stats' },
   { command: 'ping', description: 'Quick latency check' },
@@ -374,19 +374,32 @@ function createTelegram({
 
       if (view.state === 'code' && view.code && view.code !== state.lastCode) {
         state.lastCode = view.code;
-        await send(
-          chatId,
-          [
-            `🔐 <b>PAIRING CODE</b> · <code>+${escapeHtml(digits)}</code>`,
-            RULE,
-            '',
-            `<b><code>${escapeHtml(prettyCode(view.code))}</code></b>`,
-            '',
-            'Open <b>WhatsApp → Linked devices → Link a device → Link with phone number</b>, then enter this code.',
-            '<i>Waiting for the confirmation on your phone…</i>',
-          ].join('\n'),
-          { reply_markup: { inline_keyboard: [[{ text: '✖ Cancel', callback_data: 'cancel' }]] } },
-        );
+        const code = prettyCode(view.code);
+        const text = [
+          `🔐 <b>PAIRING CODE</b> · <code>+${escapeHtml(digits)}</code>`,
+          RULE,
+          '',
+          `<b><code>${escapeHtml(code)}</code></b>`,
+          '',
+          'Open <b>WhatsApp → Linked devices → Link a device → Link with phone number</b>, then enter this code.',
+          '<i>Waiting for the confirmation on your phone…</i>',
+        ].join('\n');
+        // Bouton « Copy code » (Telegram copie le code dans le presse-papiers
+        // sans que l'utilisateur ait à le recopier à la main). Si le client
+        // refuse le bouton copy_text, on renvoie le message avec Cancel seul.
+        const sent = await send(chatId, text, {
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '📋 COPY', copy_text: { text: code } }],
+              [{ text: '✖ CANCEL', callback_data: 'cancel' }],
+            ],
+          },
+        });
+        if (!sent) {
+          await send(chatId, text, {
+            reply_markup: { inline_keyboard: [[{ text: '✖ CANCEL', callback_data: 'cancel' }]] },
+          });
+        }
       } else if (view.connected || view.state === 'connected') {
         pending.delete(chatId);
         await send(
@@ -473,7 +486,7 @@ function createTelegram({
       RULE,
       `1. Open the website: ${escapeHtml(siteUrl)}`,
       '2. Log in with your <b>name</b> and <b>password</b> (no email, no Google account — the admin creates your access).',
-      '3. Back here, send <code>/login &lt;your name&gt;</code> to link this chat.',
+      '3. Back here, send <code>/login &lt;your name&gt; &lt;your password&gt;</code> — or just <code>/login &lt;your name&gt;</code> after logging in on the website.',
       'I detect your login by myself and unlock pairing for this chat.',
     ];
     if (linked) {
@@ -525,6 +538,7 @@ function createTelegram({
             'Send <code>/pair &lt;number&gt;</code> (country code, no « + ») to link your WhatsApp number.',
           ].join('\n'),
         );
+        await sendMenu(chatId, waiter.userId);
         return;
       }
       if (Date.now() - waiter.startedAt > MAX_LOGIN_WAIT_MS) {
@@ -543,21 +557,100 @@ function createTelegram({
     if (typeof waiter.timer.unref === 'function') waiter.timer.unref();
   }
 
-  async function loginStart(chatId, userId, rawName) {
+  /* Limitation des essais de mot de passe par discussion (comme le site) :
+     10 échecs sur 10 minutes → pause de 10 minutes. */
+  const loginFails = new Map();
+  const MAX_LOGIN_FAILS = 10;
+  const LOGIN_FAIL_WINDOW_MS = 10 * 60 * 1000;
+
+  function loginBlocked(chatId) {
+    const entry = loginFails.get(chatId);
+    if (!entry) return 0;
+    const left = entry.until - Date.now();
+    return left > 0 ? left : 0;
+  }
+
+  function noteLoginFail(chatId) {
+    const now = Date.now();
+    const entry = loginFails.get(chatId) || { count: 0, since: now, until: 0 };
+    if (now - entry.since > LOGIN_FAIL_WINDOW_MS) {
+      entry.count = 0;
+      entry.since = now;
+    }
+    entry.count += 1;
+    if (entry.count >= MAX_LOGIN_FAILS) entry.until = now + LOGIN_FAIL_WINDOW_MS;
+    loginFails.set(chatId, entry);
+  }
+
+  async function deleteUserMessage(chatId, msg) {
+    if (!msg || !msg.message_id) return;
+    try {
+      await call('deleteMessage', { chat_id: chatIdOf(chatId), message_id: msg.message_id });
+    } catch {
+      /* suppression facultative (le bot peut ne pas avoir le droit) */
+    }
+  }
+
+  /* /login <nom> <mot de passe> : connexion directe dans Telegram (mêmes
+     identifiants que le site). /login <nom> seul : attend la connexion sur le site. */
+  async function loginStart(chatId, userId, rawArgs, sourceMsg = null) {
     if (!auth) {
       await send(chatId, '🔓 No site account needed here — send <code>/pair 24206…</code> to link your number.');
       return;
     }
-    const accountName = normalizeName(rawName);
+    const parts = String(rawArgs || '').trim().split(/\s+/).filter(Boolean);
+    const accountName = normalizeName(parts[0] || '');
+    const password = parts.slice(1).join(' ');
     if (!accountName) {
       await send(
         chatId,
         [
           '🔐 <b>Site login</b>',
-          'Log in on the website first, then send <code>/login &lt;your name&gt;</code>.',
+          '▸ <code>/login &lt;name&gt; &lt;password&gt;</code> — log in right here (same account as the website).',
+          '▸ <code>/login &lt;name&gt;</code> — only after logging in on the website.',
           `Website: ${escapeHtml(siteUrl)}`,
         ].join('\n'),
       );
+      return;
+    }
+    const id = String(userId === undefined || userId === null ? chatId : userId);
+    if (password) {
+      // Le message qui contient le mot de passe est supprimé dès que possible.
+      await deleteUserMessage(chatId, sourceMsg);
+      const wait = loginBlocked(chatId);
+      if (wait > 0) {
+        await send(chatId, `⛔ <b>Too many attempts</b>\nTry again in ${Math.ceil(wait / 60000)} min.`);
+        return;
+      }
+      const session = auth.login(accountName, password);
+      if (!session) {
+        noteLoginFail(chatId);
+        await send(
+          chatId,
+          [
+            '❌ <b>Wrong name or password</b>',
+            'Use the same name and password as the website, in one line: <code>/login &lt;name&gt; &lt;password&gt;</code>.',
+          ].join('\n'),
+        );
+        return;
+      }
+      loginFails.delete(chatId);
+      const linked = auth.linkTelegram(accountName, id);
+      if (!linked.ok) {
+        await send(chatId, `⚠️ <b>Login OK, but this chat could not be linked</b>\n${escapeHtml(linked.error || 'Unknown error.')}`);
+        return;
+      }
+      await send(
+        chatId,
+        [
+          '✅ <b>Logged in!</b>',
+          RULE,
+          `This chat is linked to account <b>${escapeHtml(accountName)}</b>.`,
+          '',
+          'Send <code>/pair &lt;number&gt;</code> (country code, no « + ») to link your WhatsApp number.',
+        ].join('\n'),
+      );
+      await sendMenu(chatId, id);
       return;
     }
     const account = auth.get(accountName);
@@ -568,7 +661,6 @@ function createTelegram({
       );
       return;
     }
-    const id = String(userId === undefined || userId === null ? chatId : userId);
     if (account.telegramId && String(account.telegramId) !== id) {
       await send(
         chatId,
@@ -600,6 +692,7 @@ function createTelegram({
           'Send <code>/pair &lt;number&gt;</code> (country code, no « + ») to link your WhatsApp number.',
         ].join('\n'),
       );
+      await sendMenu(chatId, id);
       return;
     }
     watchLogin(chatId, id, accountName);
@@ -611,6 +704,8 @@ function createTelegram({
         `1. Open ${escapeHtml(siteUrl)}`,
         `2. Log in with <b>${escapeHtml(accountName)}</b> and your password.`,
         '3. Stay here: I check every few seconds and unlock <code>/pair</code> as soon as your login is detected.',
+        '',
+        `Or log in right here: <code>/login ${escapeHtml(accountName)} &lt;password&gt;</code>`,
       ].join('\n'),
     );
   }
@@ -701,67 +796,113 @@ function createTelegram({
 
   const panelKeyboard = () => ({
     inline_keyboard: [
-      [{ text: '🔗 Link a number', callback_data: 'howto' }],
       [
-        { text: '⚡ Ping', callback_data: 'ping' },
-        { text: '⏱ Runtime', callback_data: 'runtime' },
+        { text: '🔗 PAIR', callback_data: 'howto' },
+        { text: '🛒 BUY', callback_data: 'buy' },
       ],
-      [{ text: '👨‍💻 Developer', url: developerUrl }],
-      [{ text: '🛒 BUY FILE', callback_data: 'buy' }],
-      // Chaîne Telegram du bot, tout en bas du menu.
-      [{ text: '📢 CHN · @DPLOIEMENT_DUN_BOT2', url: channelUrl }],
+      [
+        { text: '⚡ PING', callback_data: 'ping' },
+        { text: '⏱ RUN', callback_data: 'runtime' },
+      ],
+      [
+        { text: '👨‍💻 DEV', url: developerUrl },
+        // Chaîne Telegram du bot, en bas à droite du menu.
+        { text: '📢 CHN', url: channelUrl },
+      ],
     ],
   });
 
-  function startCaption(from) {
+  function startCaption(from, locked = false) {
     const name = escapeHtml((from && (from.first_name || from.username)) || 'there');
-    return [
+    const lines = [
       '<b>✦ MOB-X-ULTRA ✦</b>',
       '<i>WhatsApp automation · fast · reliable · always online</i>',
       RULE,
       `Welcome, <b>${name}</b> 👋`,
       '',
-      'Link your WhatsApp number in seconds, then send <code>.menu</code> in any chat to unlock every command.',
-      '',
-      '<b>Get started</b> — tap <b>🔗 Link a number</b> or send <code>/pair 24206…</code>',
-    ].join('\n');
-  }
-
-  function helpText(admin) {
-    const lines = [
-      '<b>✦ MOB-X-ULTRA · COMMAND CENTER ✦</b>',
-      '<i>Everything you need, one message away.</i>',
-      RULE,
-      '',
-      '<b>🌍 PUBLIC</b>',
-      '/login <code>&lt;name&gt;</code> — Link this chat to your site account (needed before pairing)',
-      '/pair <code>&lt;number&gt;</code> — Link a WhatsApp number (after logging in on the site)',
-      '/runtime — Live uptime &amp; session stats',
-      '/ping — Quick latency check',
-      '/writedev <code>[message]</code> — Message the developer',
-      '/cancel — Cancel the current pairing',
-      '/id — Show your Telegram id',
-      '/help — This guide',
     ];
-    if (admin) {
+    if (locked) {
       lines.push(
+        `🔐 <b>Login first</b> — send <code>/login &lt;name&gt; &lt;password&gt;</code> here`,
+        `(same account as ${escapeHtml(siteUrl)}).`,
         '',
-        '<b>🛡️ ADMIN</b>',
-        '/alive — Health snapshot',
-        '/listpair — List paired numbers',
-        '/delpair <code>&lt;number|all&gt;</code> — Unlink a number',
-        '/stopbot — Pause every session',
-        '/startbot — Resume paused sessions',
-        '/xbug <code>&lt;message&gt;</code> — Bug report, or <code>/xbug &lt;number&gt; &lt;reason&gt;</code> to log a user report',
-        '/spamnumber <code>&lt;number&gt; &lt;count&gt; &lt;message&gt;</code> — Repeat a message (max 10)',
-        '/broadcast <code>&lt;message&gt;</code> — Announce to everyone who started the bot',
-        '/adduser <code>&lt;name&gt; &lt;password&gt;</code> — Create a site account',
-        '/deluser <code>&lt;name&gt;</code> — Delete a site account',
-        '/users — Site accounts, login status and linked Telegram',
-        '/linkuser <code>&lt;name&gt; [telegram id]</code> — Link an account to a chat',
+        '<b>Get started</b> — tap <b>🔗 PAIR</b> for the steps.',
+      );
+    } else {
+      lines.push(
+        'Link your WhatsApp number in seconds, then send <code>.menu</code> in any chat to unlock every command.',
+        '',
+        '<b>Get started</b> — tap <b>🔗 PAIR</b> or send <code>/pair 24206…</code>',
       );
     }
     return lines.join('\n');
+  }
+
+  /* Carte du menu, façon « Dentsu Crash » : en-tête (nom, propriétaire,
+     version, statut, préfixe, compte relié) puis les commandes par section.
+     La section ADMIN n'apparaît que pour les administrateurs. */
+  function menuCard(admin, chatId, userId) {
+    const id = String(userId === undefined || userId === null ? chatId : userId);
+    let linked = null;
+    let open = true;
+    if (auth) {
+      linked = auth.userByTelegram(id);
+      open = accessFor(chatId, id).ok;
+    }
+    const boxTop = '╭──────────── ⋄ ────────────╮';
+    const boxBottom = '╰──────────── ⋄ ────────────╯';
+    const section = (title) => ['', boxTop, `      『 ${title} 』`, boxBottom];
+    const cmd = (name, hint = '') => `» /${name}${hint ? ` ${escapeHtml(hint)}` : ''}`;
+    const lines = [
+      boxTop,
+      `      ✦ ${escapeHtml(String(config.botName || 'Mob-X-Ultra').toUpperCase())} ✦`,
+      boxBottom,
+      `◈ Name : ${escapeHtml(config.botName || 'Mob-X-Ultra')}`,
+      `◈ Owner : ${escapeHtml(config.ownerName || 'natsu')}`,
+      `◈ Version : ${escapeHtml(String(config.version || '2.0.0'))}`,
+      `◈ Status : ${!auth || open ? 'Ready' : '🔐 Login required'}`,
+      `◈ Prefix : [ ${escapeHtml(config.defaultPrefix || '.')} ]`,
+    ];
+    if (auth) {
+      lines.push(`◈ Chat : ${linked ? `${escapeHtml(linked.name)}${open ? ' · online' : ' · offline'}` : 'not linked'}`);
+    }
+    lines.push(
+      ...section('LOGIN MENU'),
+      cmd('login', '<name> <password>'),
+      cmd('login', '<name>'),
+      cmd('pair', '24206…'),
+      cmd('cancel'),
+      cmd('id'),
+      ...section('PUBLIC MENU'),
+      cmd('start'),
+      cmd('help'),
+      cmd('ping'),
+      cmd('runtime'),
+      cmd('writedev', '<message>'),
+    );
+    if (admin) {
+      lines.push(
+        ...section('ADMIN MENU'),
+        cmd('alive'),
+        cmd('listpair'),
+        cmd('delpair', '24206… | all'),
+        cmd('stopbot'),
+        cmd('startbot'),
+        cmd('xbug', '<message> | <number> <reason>'),
+        cmd('spamnumber', '<number> <count> <text>'),
+        cmd('broadcast', '<message>'),
+        cmd('adduser', '<name> <password>'),
+        cmd('deluser', '<name>'),
+        cmd('users'),
+        cmd('linkuser', '<name> [telegram id]'),
+      );
+    }
+    return lines.join('\n');
+  }
+
+  /* Envoie la carte du menu (juste après une connexion réussie ou /help). */
+  async function sendMenu(chatId, userId) {
+    return send(chatId, menuCard(isAdmin(userId), chatId, userId));
   }
 
   function totalsOf() {
@@ -781,16 +922,17 @@ function createTelegram({
 
   async function startCard(chatId, from, isPrivate = true) {
     if (isPrivate) rememberBotUser(chatId);
-    const caption = startCaption(from);
-    const markup = panelKeyboard();
-    const photo = await sendPhoto(chatId, caption, { reply_markup: markup });
-    const result = photo ? photo : await send(chatId, caption, { reply_markup: markup });
-    // Site accounts on: remind the user to log in on the website before pairing.
+    // Site accounts on: a chat that is not cleared yet gets a short login
+    // reminder inside the caption (one single message, never a second one).
+    let locked = false;
     if (isPrivate && auth) {
       const access = accessFor(chatId, from && from.id);
-      if (!access.ok) await send(chatId, loginRequiredText(access.user));
+      locked = !access.ok;
     }
-    return result;
+    const caption = startCaption(from, locked);
+    const markup = panelKeyboard();
+    const photo = await sendPhoto(chatId, caption, { reply_markup: markup });
+    return photo ? photo : send(chatId, caption, { reply_markup: markup });
   }
 
   async function runtimeCard(chatId) {
@@ -840,7 +982,7 @@ function createTelegram({
         chatId,
         `👨‍💻 <b>WRITE TO THE DEVELOPER</b>\n${RULE}\nSend <code>/writedev your message</code> and I will deliver it straight to the developer.${link}`,
         developerUrl
-          ? { reply_markup: { inline_keyboard: [[{ text: '👨‍💻 Developer chat', url: developerUrl }]] } }
+          ? { reply_markup: { inline_keyboard: [[{ text: '👨‍💻 DEV', url: developerUrl }]] } }
           : {},
       );
       return;
@@ -1192,12 +1334,21 @@ function createTelegram({
       await answerCallback(cb.id, 'BUY FILE');
       await send(
         chatId,
-        ['🛒 <b>BUY FILE</b>', RULE, 'Pick the contact you prefer — quick reply, 7 days a week:'].join('\n'),
+        [
+          '🛒 <b>BUY FILE</b>',
+          RULE,
+          '▸ <b>TG</b> · @Natsu_or_Dentsu',
+          '▸ <b>WA</b> · +242 05 332 3191',
+          '',
+          'Pick the contact you prefer — quick reply, 7 days a week:',
+        ].join('\n'),
         {
           reply_markup: {
             inline_keyboard: [
-              [{ text: '✈️ Telegram · @Natsu_or_Dentsu', url: developerUrl }],
-              [{ text: '💬 WhatsApp · +242 05 332 3191', url: buyWaUrl }],
+              [
+                { text: '✈️ TG', url: developerUrl },
+                { text: '💬 WA', url: buyWaUrl },
+              ],
             ],
           },
         },
@@ -1255,7 +1406,7 @@ function createTelegram({
     }
 
     if (name === 'help') {
-      await send(chatId, helpText(isAdmin(userId)));
+      await sendMenu(chatId, userId);
       return;
     }
 
@@ -1288,7 +1439,7 @@ function createTelegram({
         await send(chatId, '🔒 <b>Private chat only</b>\nOpen a private chat with me to link your account.');
         return;
       }
-      await loginStart(chatId, userId, cmd.args);
+      await loginStart(chatId, userId, cmd.args, msg);
       return;
     }
 

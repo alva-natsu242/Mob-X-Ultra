@@ -12,6 +12,7 @@ const { fetchJson, fetchText, fetchBuffer, request } = require('../net');
 const { argText } = require('./_helpers');
 const { viewOnceCommand } = require('./_viewonce');
 const { uploadMedia } = require('../upload');
+const downloads = require('../downloads');
 
 const execFileAsync = promisify(execFile);
 const READMORE = String.fromCharCode(8206).repeat(4001);
@@ -44,6 +45,8 @@ async function tts(text, lang = 'fr') {
 
 /* Recherche YouTube (page de résultats publique, sans clé). */
 async function ytSearch(query, limit = 5) {
+  const viaApi = await downloads.searchYoutube(query, limit);
+  if (viaApi.length) return viaApi;
   const html = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=fr`, {
     timeout: 20000,
     headers: { 'accept-language': 'fr-FR,fr;q=0.9' },
@@ -73,7 +76,7 @@ async function ytSearch(query, limit = 5) {
       const channel = (v.ownerText?.runs || [])[0]?.text || '';
       const duration = v.lengthText?.simpleText || '';
       const views = v.viewCountText?.simpleText || v.shortViewCountText?.simpleText || '';
-      if (v.videoId) out.push({ id: v.videoId, title, channel, duration, views });
+      if (v.videoId) out.push({ id: v.videoId, title, channel, duration, views, url: `https://www.youtube.com/watch?v=${v.videoId}` });
     }
     for (const value of Object.values(node)) walk(value);
   };
@@ -84,6 +87,59 @@ async function ytSearch(query, limit = 5) {
 
 function ytLine(item) {
   return `• ${item.title}${item.duration ? ` (${item.duration})` : ''}\n  ${item.channel ? `${item.channel} · ` : ''}https://youtu.be/${item.id}`;
+}
+
+/* Résout un titre en lien YouTube pour la cascade (repli : page publique). */
+async function resolveYoutubeUrl(query) {
+  try {
+    const [video] = await ytSearch(query, 1);
+    return video ? video.url || `https://www.youtube.com/watch?v=${video.id}` : '';
+  } catch {
+    return '';
+  }
+}
+
+function safeName(text, fallback = 'mobx') {
+  return String(text || '').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 60) || fallback;
+}
+
+async function sendLinkCopy(ctx, body, url) {
+  return ctx.replyCopy ? ctx.replyCopy(body, url, { label: '📋 Copier le lien' }) : ctx.reply(body);
+}
+
+/* Livre un résultat de la cascade : télécharge le fichier et l'envoie
+   (audio, vidéo, image ou document). Si le téléchargement échoue ou si le
+   fichier dépasse la limite WhatsApp, le lien part avec le bouton « Copier ».
+   Renvoie true dès qu'un résultat existait (envoyé ou remplacé par le lien). */
+async function deliver(ctx, result, kind, caption, { max = 80 * 1024 * 1024, forceDocument = false } = {}) {
+  if (!result || !result.url) return false;
+  try {
+    const { buffer, type } = await downloads.downloadBuffer(result.url, { max });
+    const payload = {};
+    if (kind === 'audio') {
+      if (forceDocument) Object.assign(payload, { document: buffer, mimetype: 'audio/mpeg', fileName: `${safeName(result.title, 'audio')}.mp3` });
+      else Object.assign(payload, { audio: buffer, mimetype: 'audio/mpeg' });
+    } else if (kind === 'video') {
+      if (forceDocument) Object.assign(payload, { document: buffer, mimetype: 'video/mp4', fileName: `${safeName(result.title, 'video')}.mp4` });
+      else Object.assign(payload, { video: buffer, mimetype: 'video/mp4' });
+    } else if (kind === 'image') {
+      Object.assign(payload, { image: buffer, mimetype: type || 'image/jpeg' });
+    } else {
+      Object.assign(payload, { document: buffer, mimetype: type || 'application/octet-stream', fileName: safeName(result.title, 'fichier') });
+    }
+    if (caption) payload.caption = caption;
+    await ctx.send(payload);
+    return true;
+  } catch (error) {
+    const body = [
+      caption || '📥 Fichier',
+      `▸ Lien : ${result.url}`,
+      '',
+      error.tooBig ? '_Fichier trop lourd pour WhatsApp — télécharge-le depuis le lien._' : '_Envoi direct impossible — télécharge depuis le lien._',
+    ].join('\n');
+    await sendLinkCopy(ctx, body, result.url);
+    return true;
+  }
 }
 
 const MEDIA_KINDS = ['image', 'video', 'audio', 'document', 'sticker'];
@@ -122,7 +178,7 @@ module.exports = [
       await ctx.send({ image: png, caption: '🖼️ Sticker converti par Mob-X-Ultra' });
     },
   },
-  viewOnceCommand('vv', ['viewonce', 'readviewonce'], 'Ouvre une vue unique (réponds au message « vu une seule fois »)'),
+  viewOnceCommand('vv', ['viewonce', 'readviewonce', 'vv2'], 'Ouvre une vue unique (réponds au message « vu une seule fois »)'),
   {
     name: 'qrcode',
     emoji: '🔳',
@@ -196,7 +252,8 @@ module.exports = [
       const ext = { image: 'jpg', video: 'mp4', audio: 'mp3', sticker: 'webp', document: 'bin' }[media.kind] || 'bin';
       const name = `mobx-${Date.now()}.${ext}`;
       const url = await uploadMedia(media.buffer, name, undefined);
-      return ctx.reply(`☁️ *Média hébergé* (${media.kind}, ${(media.buffer.length / 1024).toFixed(0)} Ko)\n${url}\n\n_Lien temporaire._`);
+      const body = `☁️ *Média hébergé* (${media.kind}, ${(media.buffer.length / 1024).toFixed(0)} Ko)\n${url}\n\n_Lien temporaire._`;
+      return ctx.replyCopy ? ctx.replyCopy(body, url, { label: '📋 Copier le lien' }) : ctx.reply(body);
     },
   },
   {
@@ -211,7 +268,8 @@ module.exports = [
       if (!url) return ctx.reply(`✂️ Usage : ${ctx.prefix}shorturl https://exemple.com/une-tres-longue-adresse`);
       const short = (await fetchText(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(url)}`, { timeout: 15000 })).trim();
       if (!/^https?:\/\//.test(short)) return ctx.reply('❌ Raccourcissement impossible.');
-      return ctx.reply(`✂️ *Lien raccourci*\n▸ Long : ${url}\n▸ Court : ${short}`);
+      const body = `✂️ *Lien raccourci*\n▸ Long : ${url}\n▸ Court : ${short}`;
+      return ctx.replyCopy ? ctx.replyCopy(body, short, { label: '📋 Copier le lien court' }) : ctx.reply(body);
     },
   },
   {
@@ -225,13 +283,10 @@ module.exports = [
     run: async (ctx) => {
       const url = firstUrl(argText(ctx));
       if (!url || !/tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com/i.test(url)) return ctx.reply(`🎬 Usage : ${ctx.prefix}tiktok https://vm.tiktok.com/…`);
-      const data = await fetchJson(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`, { timeout: 25000 });
-      const video = data?.data;
-      if (!video || (!video.play && !video.hdplay)) return ctx.reply(`❌ ${data?.msg || 'Vidéo introuvable ou lien privé.'}`);
-      const file = video.hdplay || video.play;
-      const full = file.startsWith('http') ? file : `https://www.tikwm.com${file}`;
-      const { buffer } = await fetchBuffer(full, { timeout: 45000 });
-      await ctx.send({ video: buffer, caption: `🎬 ${video.title || 'TikTok'}\n▸ @${video.author?.unique_id || '?'}` });
+      const result = await downloads.tiktok(url);
+      if (!result) return ctx.reply('❌ Téléchargement TikTok impossible pour le moment. Vérifie que la vidéo est publique et réessaie.');
+      const caption = `🎬 ${result.title || 'TikTok'}${result.author ? `\n▸ @${result.author}` : ''}`;
+      await deliver(ctx, result, 'video', caption);
     },
   },
   {
@@ -244,6 +299,11 @@ module.exports = [
     run: async (ctx) => {
       const url = firstUrl(argText(ctx));
       if (!url || !/instagram\.com/i.test(url)) return ctx.reply(`📸 Usage : ${ctx.prefix}instagram https://www.instagram.com/p/…`);
+      const result = await downloads.instagram(url);
+      if (result) {
+        await deliver(ctx, result, result.ext === 'jpg' ? 'image' : 'video', `📸 Instagram${result.author ? ` • @${result.author}` : ' • Mob-X-Ultra'}`);
+        return;
+      }
       const html = await fetchText(`${url.replace(/\/?$/, '/')}embed/captioned/`, { timeout: 20000, headers: { 'accept-language': 'fr-FR,fr;q=0.9' } }).catch(() => '');
       const video = html.match(/class="EmbeddedMediaVideo"[^>]*src="([^"]+)"/) || html.match(/"video_url":"([^"]+)"/);
       const image = html.match(/class="EmbeddedMediaImage"[^>]*src="([^"]+)"/);
@@ -266,6 +326,11 @@ module.exports = [
     run: async (ctx) => {
       const url = firstUrl(argText(ctx));
       if (!url || !/facebook\.com|fb\.watch/i.test(url)) return ctx.reply(`📘 Usage : ${ctx.prefix}fb https://www.facebook.com/watch/?v=…`);
+      const result = await downloads.facebook(url);
+      if (result) {
+        await deliver(ctx, result, 'video', `📘 ${result.title || 'Facebook'} • Mob-X-Ultra`);
+        return;
+      }
       const html = await fetchText(url.replace('www.', 'm.'), { timeout: 20000, headers: { 'accept-language': 'fr-FR,fr;q=0.9' } }).catch(() => '');
       const match = html.match(/"playable_url_quality_hd":"([^"]+)"/) || html.match(/"playable_url":"([^"]+)"/) || html.match(/src="(https:[^"]+\.mp4[^"]*)"/);
       const src = (match?.[1] || '').replace(/\\u0026/g, '&').replace(/\\\//g, '/');
@@ -344,12 +409,21 @@ module.exports = [
     name: 'spotify',
     emoji: '🎧',
     category: 'media',
-    desc: 'Infos et extrait audio d\'une piste Spotify (lien de piste)',
+    desc: 'Télécharge une piste Spotify et l\'envoie en audio',
     usage: 'spotify <lien open.spotify.com/track/…>',
     run: async (ctx) => {
       const url = firstUrl(argText(ctx));
       const id = (url.match(/spotify\.com(?:\/intl-[a-z]+)?\/track\/([A-Za-z0-9]+)/) || [])[1];
       if (!id) return ctx.reply(`🎧 Usage : ${ctx.prefix}spotify https://open.spotify.com/track/…`);
+      const trackUrl = `https://open.spotify.com/track/${id}`;
+      // Cascade davidcyril → drextrash : la piste complète en MP3.
+      const result = await downloads.spotify(trackUrl);
+      if (result) {
+        const caption = [`🎧 *SPOTIFY*`, result.title ? `▸ Titre : ${result.title}` : null, result.author ? `▸ Artiste : ${result.author}` : null, `▸ Lien : ${trackUrl}`].filter(Boolean).join('\n');
+        await deliver(ctx, result, 'audio', caption, { max: 40 * 1024 * 1024 });
+        return;
+      }
+      // Repli : extrait audio public de la page embed Spotify.
       const html = await fetchText(`https://open.spotify.com/embed/track/${id}`, { timeout: 20000 });
       const jsonMatch = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
       let name = '';
@@ -398,6 +472,11 @@ module.exports = [
     run: async (ctx) => {
       const query = argText(ctx);
       if (!query) return ctx.reply(`🎤 Usage : ${ctx.prefix}lyrics Dadju Ma femme`);
+      // Cascade davidcyril → drextrash, puis repli lrclib.
+      const found = await downloads.lyrics(query);
+      if (found) {
+        return ctx.reply(`🎤 *${found.title || query}*${found.artist ? ` — ${found.artist}` : ''}\n${READMORE}\n${found.lyrics.slice(0, 3500)}`);
+      }
       const list = await fetchJson(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, { timeout: 20000 });
       const first = (Array.isArray(list) ? list : []).find((item) => item.plainLyrics) || (Array.isArray(list) ? list[0] : null);
       if (!first) return ctx.reply(`🎤 Aucune chanson trouvée pour « ${query} ».`);
@@ -428,17 +507,15 @@ module.exports = [
     name: 'play',
     emoji: '▶️',
     category: 'media',
-    desc: 'Cherche une vidéo YouTube et partage le meilleur résultat',
-    usage: 'play <titre ou artiste>',
+    desc: 'Télécharge la musique correspondant à ta recherche et l\'envoie en audio',
+    usage: 'play <titre ou artiste | lien YouTube>',
     run: async (ctx) => {
       const query = argText(ctx);
       if (!query) return ctx.reply(`▶️ Usage : ${ctx.prefix}play Dadju Ma femme`);
-      const results = await ytSearch(query, 1);
-      const [video] = results;
-      const thumb = await fetchBuffer(`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`, { timeout: 20000 }).catch(() => null);
-      const caption = `▶️ *${video.title}*\n▸ Chaîne : ${video.channel || '—'}${video.duration ? `\n▸ Durée : ${video.duration}` : ''}${video.views ? `\n▸ Vues : ${video.views}` : ''}\n▸ Lien : https://youtu.be/${video.id}`;
-      if (thumb) await ctx.send({ image: thumb.buffer, caption });
-      else await ctx.reply(caption);
+      const result = await downloads.ytAudio(query, { resolve: resolveYoutubeUrl });
+      if (!result) return ctx.reply(`❌ Aucun audio trouvé pour « ${query} ». Réessaie avec un lien YouTube.`);
+      const caption = `▶️ *${result.title || query}*${result.author ? `\n▸ ${result.author}` : ''}`;
+      await deliver(ctx, result, 'audio', caption, { max: 60 * 1024 * 1024 });
     },
   },
   {
@@ -459,34 +536,32 @@ module.exports = [
     name: 'ytmp3',
     emoji: '🎧',
     category: 'media',
-    desc: 'Recherche la vidéo YouTube à convertir en MP3 et donne le lien',
+    desc: 'Télécharge une vidéo YouTube en fichier MP3',
     usage: 'ytmp3 <titre ou lien>',
     aliases: ['yta'],
     run: async (ctx) => {
       const query = argText(ctx);
       if (!query) return ctx.reply(`🎧 Usage : ${ctx.prefix}ytmp3 <titre ou lien YouTube>`);
-      const results = await ytSearch(query, 1);
-      const [video] = results;
-      return ctx.reply(
-        [`🎧 *${video.title}*`, `▸ Chaîne : ${video.channel || '—'}${video.duration ? ` · ${video.duration}` : ''}`, `▸ Lien : https://youtu.be/${video.id}`, '', '_Ce serveur ne convertit pas YouTube en MP3 (YouTube bloque les téléchargements sans service dédié). Utilise le lien ci-dessus ou_ ' + ctx.prefix + 'song pour les paroles.'].join('\n'),
-      );
+      const result = await downloads.ytAudio(query, { resolve: resolveYoutubeUrl });
+      if (!result) return ctx.reply(`❌ Conversion MP3 impossible pour « ${query} ». Réessaie avec un lien YouTube.`);
+      const caption = `🎧 *${result.title || query}*${result.author ? `\n▸ ${result.author}` : ''}`;
+      await deliver(ctx, result, 'audio', caption, { max: 60 * 1024 * 1024, forceDocument: true });
     },
   },
   {
     name: 'ytmp4',
     emoji: '🎬',
     category: 'media',
-    desc: 'Recherche la vidéo YouTube à télécharger en MP4 et donne le lien',
+    desc: 'Télécharge une vidéo YouTube en MP4 et l\'envoie',
     usage: 'ytmp4 <titre ou lien>',
     aliases: ['ytv'],
     run: async (ctx) => {
       const query = argText(ctx);
       if (!query) return ctx.reply(`🎬 Usage : ${ctx.prefix}ytmp4 <titre ou lien YouTube>`);
-      const results = await ytSearch(query, 1);
-      const [video] = results;
-      return ctx.reply(
-        [`🎬 *${video.title}*`, `▸ Chaîne : ${video.channel || '—'}${video.duration ? ` · ${video.duration}` : ''}`, `▸ Lien : https://youtu.be/${video.id}`, '', '_Téléchargement MP4 indisponible depuis ce serveur (YouTube exige un service tiers). Utilise le lien ci-dessus._'].join('\n'),
-      );
+      const result = await downloads.ytVideo(query, { resolve: resolveYoutubeUrl, quality: '720' });
+      if (!result) return ctx.reply(`❌ Téléchargement MP4 impossible pour « ${query} ». Réessaie avec un lien YouTube.`);
+      const caption = `🎬 *${result.title || query}*${result.author ? `\n▸ ${result.author}` : ''}`;
+      await deliver(ctx, result, 'video', caption);
     },
   },
   {
@@ -520,7 +595,7 @@ module.exports = [
   {
     name: 'photo',
     emoji: '📷',
-    category: 'media',
+    category: 'ai',
     desc: 'Crée une image réaliste à partir d\'une description',
     usage: 'photo <description>',
     aliases: ['image'],

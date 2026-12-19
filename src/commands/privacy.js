@@ -8,7 +8,6 @@ const path = require('path');
 const { config } = require('../config');
 const { cleanNumber, jidUser, formatUptime } = require('../utils');
 const { argText, firstTarget, toggleCommand } = require('./_helpers');
-const { openViewOnce } = require('./_viewonce');
 const { applyParticipantAction } = require('./_group');
 const { fetchJson, fetchText, fetchBuffer, isUrl } = require('../net');
 
@@ -23,23 +22,8 @@ function toggleStatusText(ctx, key, usage, label) {
 
 module.exports = [
   /* ── protection automatique (interrupteurs) ─────────────────────────── */
+  /* vv2 est un alias de .vv (catégorie Media) ; antivv reste ici. */
   toggleCommand({ name: 'antivv', desc: 'Renvoie automatiquement en clair les vues uniques reçues', key: 'antivv', label: 'Anti vue unique' }),
-  {
-    name: 'vv2',
-    aliases: [],
-    category: 'privacy',
-    desc: 'Ouvre une vue unique en clair (réponds au message « vu une seule fois »)',
-    usage: 'vv2 (en réponse à une vue unique)',
-    run: async (ctx) => {
-      if (!ctx.quoted) return ctx.reply(`👁️ Réponds à une vue unique avec *${ctx.prefix}vv2*.`);
-      try {
-        const ok = await openViewOnce(ctx, { caption: '👁️ Vue unique (vv2) • Mob-X-Ultra' });
-        if (!ok) return ctx.reply('❌ Ce message n\'est pas une vue unique.');
-      } catch (error) {
-        return ctx.reply(`❌ Impossible de récupérer le média : ${error.message}`);
-      }
-    },
-  },
   toggleCommand({ name: 'autoslike', desc: 'Aime automatiquement les statuts des numéros de la liste (.addstatuts)', key: 'autoslike', label: 'Auto-like statuts' }),
   {
     name: 'addstatuts',
@@ -58,7 +42,7 @@ module.exports = [
   },
   toggleCommand({ name: 'autotyping', desc: 'Affiche « en train d\'écrire… » avant chaque réponse', key: 'autotyping', label: 'Auto-typing' }),
   toggleCommand({ name: 'autorecording', desc: 'Affiche « en train d\'enregistrer un audio… » avant les réponses audio', key: 'autorecording', label: 'Auto-recording' }),
-  toggleCommand({ name: 'autoreact', desc: 'Réagit automatiquement (emoji) aux messages reçus en privé', key: 'autoreact', label: 'Auto-react' }),
+  toggleCommand({ name: 'autoreact', aliases: ['auto-react'], desc: 'Réagit automatiquement (emoji) aux messages reçus en privé', key: 'autoreact', label: 'Auto-react' }),
   toggleCommand({ name: 'anticall', desc: 'Refuse automatiquement les appels WhatsApp entrants', key: 'anticall', label: 'Anti-appel' }),
   toggleCommand({ name: 'antidelete', desc: 'Récupère les messages supprimés (texte) dans la conversation', key: 'antidelete', label: 'Anti-delete' }),
   toggleCommand({ name: 'antideleteall', desc: 'Récupère tous les messages supprimés, médias compris', key: 'antideleteall', label: 'Anti-delete total' }),
@@ -148,7 +132,7 @@ module.exports = [
   {
     name: 'usagetip',
     emoji: '💡',
-    category: 'privacy',
+    category: 'personal',
     desc: 'Affiche une astuce d\'utilisation du bot',
     usage: 'usagetip',
     run: async (ctx) => {
@@ -294,7 +278,7 @@ module.exports = [
   {
     name: 'lastseen',
     emoji: '👁️',
-    category: 'privacy',
+    category: 'personal',
     desc: 'Affiche la dernière bio / dernière connexion connue d\'un numéro',
     usage: 'lastseen <numéro|mention|réponse>',
     run: async (ctx) => {
@@ -332,21 +316,6 @@ module.exports = [
       return ctx.reply(lines.join('\n'));
     },
   },
-  {
-    name: 'checkidch',
-    emoji: '📡',
-    category: 'privacy',
-    desc: 'Extrait l\'identifiant JID d\'une chaîne WhatsApp à partir de son lien',
-    usage: 'checkidch <lien ou identifiant>',
-    run: async (ctx) => {
-      const raw = argText(ctx);
-      if (!raw) return ctx.reply(`📡 Usage : ${ctx.prefix}checkidch https://whatsapp.com/channel/0029Vb…`);
-      const match = raw.match(/(?:channel\/)?(\d{10,})/);
-      if (!match) return ctx.reply('❌ Identifiant de chaîne introuvable dans ce lien.');
-      return ctx.reply(`📡 Identifiant de chaîne :\n\`${match[1]}@newsletter\`\n▸ Pour la suivre : ajoute-le à AUTO_JOIN_CHANNELS ou ${ctx.prefix}connect.`);
-    },
-  },
-
   /* ── liste noire locale et blocage WhatsApp ──────────────────────────── */
   {
     name: 'block',
@@ -466,7 +435,7 @@ module.exports = [
   {
     name: 'save',
     emoji: '💾',
-    category: 'privacy',
+    category: 'media',
     desc: 'Enregistre sur le serveur le média du message cité',
     usage: 'save (en réponse à un média)',
     run: async (ctx) => {
@@ -483,7 +452,7 @@ module.exports = [
   {
     name: 'edit',
     emoji: '✏️',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Modifie un message du bot (réponds à son message)',
     usage: 'edit <nouveau texte>',
     ownerOnly: true,
@@ -497,7 +466,7 @@ module.exports = [
   {
     name: 'forward',
     emoji: '➡️',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Transfère le message cité vers un numéro',
     usage: 'forward <numéro> (en réponse à un message)',
     run: async (ctx) => {
@@ -527,7 +496,7 @@ module.exports = [
   {
     name: 'archive',
     emoji: '📦',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Archive la conversation courante',
     usage: 'archive',
     run: async (ctx) => {
@@ -538,7 +507,7 @@ module.exports = [
   {
     name: 'unarchive',
     emoji: '📦',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Désarchive la conversation courante',
     usage: 'unarchive',
     run: async (ctx) => {
@@ -549,7 +518,7 @@ module.exports = [
   {
     name: 'chatpin',
     emoji: '📌',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Épingle la conversation courante',
     usage: 'chatpin',
     run: async (ctx) => {
@@ -560,7 +529,7 @@ module.exports = [
   {
     name: 'unpin',
     emoji: '📌',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Désépingle la conversation courante',
     usage: 'unpin',
     run: async (ctx) => {
@@ -571,7 +540,7 @@ module.exports = [
   {
     name: 'markread',
     emoji: '✅',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Marque les messages de la conversation comme lus',
     usage: 'markread',
     run: async (ctx) => {
@@ -583,7 +552,7 @@ module.exports = [
   {
     name: 'markunread',
     emoji: '📬',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Marque la conversation comme non lue',
     usage: 'markunread',
     run: async (ctx) => {
@@ -594,7 +563,7 @@ module.exports = [
   {
     name: 'read',
     emoji: '📖',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Lit le dernier message reçu dans la conversation',
     usage: 'read',
     run: async (ctx) => {
@@ -605,7 +574,7 @@ module.exports = [
   {
     name: 'unmutechat',
     emoji: '🔔',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Réactive les notifications de la conversation (retire la sourdine)',
     usage: 'unmutechat',
     run: async (ctx) => {
@@ -616,7 +585,7 @@ module.exports = [
   {
     name: 'info',
     emoji: 'ℹ️',
-    category: 'privacy',
+    category: 'chat',
     desc: 'Fiche de la conversation (type, participants, réglages appliqués)',
     usage: 'info',
     run: async (ctx) => {
@@ -636,7 +605,8 @@ module.exports = [
           lines.push(`▸ Anti-lien : ${ctx.bot.store.group(ctx.chat).antilink ? 'activé' : 'désactivé'}`);
         }
       }
-      return ctx.reply(lines.join('\n'));
+      const body = lines.join('\n');
+      return ctx.replyCopy ? ctx.replyCopy(body, ctx.chat, { label: '📋 Copier le JID' }) : ctx.reply(body);
     },
   },
 
@@ -644,7 +614,7 @@ module.exports = [
   {
     name: 'url',
     emoji: '🔗',
-    category: 'privacy',
+    category: 'personal',
     desc: 'Analyse un lien : statut HTTP, redirection finale et type de contenu',
     usage: 'url <lien>',
     run: async (ctx) => {
@@ -653,15 +623,14 @@ module.exports = [
       if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
       if (!isUrl(url)) return ctx.reply('❌ Lien invalide.');
       const res = await (require('../net')).request(url, { timeout: 15000 });
-      return ctx.reply(
-        [`🔗 *Analyse du lien*`, `▸ Demandé : ${url}`, `▸ Final : ${res.url}`, `▸ Statut : ${res.status} ${res.statusText || ''}`.trim(), `▸ Type : ${res.headers.get('content-type') || 'inconnu'}`].join('\n'),
-      );
+      const body = [`🔗 *Analyse du lien*`, `▸ Demandé : ${url}`, `▸ Final : ${res.url}`, `▸ Statut : ${res.status} ${res.statusText || ''}`.trim(), `▸ Type : ${res.headers.get('content-type') || 'inconnu'}`].join('\n');
+      return ctx.replyCopy ? ctx.replyCopy(body, res.url || url, { label: '📋 Copier le lien final' }) : ctx.reply(body);
     },
   },
   {
     name: 'swgcmusic',
     emoji: '🎵',
-    category: 'privacy',
+    category: 'personal',
     desc: 'Recherche une chanson (titre, artiste, album, paroles disponibles)',
     usage: 'swgcmusic <titre ou artiste>',
     run: async (ctx) => {
@@ -678,7 +647,7 @@ module.exports = [
   {
     name: 'aza',
     emoji: '🔀',
-    category: 'privacy',
+    category: 'personal',
     desc: 'Chiffre un texte (ROT13 + base64) ou déchiffre avec -d',
     usage: 'aza <texte> | aza -d <code>',
     run: async (ctx) => {
@@ -700,7 +669,8 @@ module.exports = [
         }
       }
       const out = Buffer.from(rot(text), 'utf8').toString('base64');
-      return ctx.reply(`🔀 Code aza :\n${out.slice(0, 2000)}\n\nDéchiffre avec : ${ctx.prefix}aza -d <code>`);
+      const body = `🔀 Code aza :\n${out.slice(0, 2000)}\n\nDéchiffre avec : ${ctx.prefix}aza -d <code>`;
+      return ctx.replyCopy ? ctx.replyCopy(body, out, { label: '📋 Copier le code' }) : ctx.reply(body);
     },
   },
   {
@@ -760,7 +730,7 @@ module.exports = [
   {
     name: 'clearsession',
     emoji: '🧹',
-    category: 'privacy',
+    category: 'system',
     desc: 'Redémarre proprement la session WhatsApp (sans se déconnecter)',
     usage: 'clearsession',
     ownerOnly: true,
@@ -772,7 +742,7 @@ module.exports = [
   {
     name: 'cleartmp',
     emoji: '🧹',
-    category: 'privacy',
+    category: 'system',
     desc: 'Vide le dossier temporaire du bot (data/tmp)',
     usage: 'cleartmp',
     ownerOnly: true,
@@ -793,7 +763,7 @@ module.exports = [
   {
     name: 'join',
     emoji: '🔗',
-    category: 'privacy',
+    category: 'group',
     desc: 'Rejoint un groupe WhatsApp avec un lien d\'invitation',
     usage: 'join <lien ou code>',
     run: async (ctx) => {
@@ -805,20 +775,9 @@ module.exports = [
     },
   },
   {
-    name: 'groupadd',
-    emoji: '➕',
-    category: 'privacy',
-    desc: 'Ajoute un membre au groupe (groupe uniquement)',
-    usage: 'groupadd <numéro|mention|réponse>',
-    groupOnly: true,
-    adminOnly: true,
-    botAdminOnly: true,
-    run: async (ctx) => applyParticipantAction(ctx, 'add', 'groupadd'),
-  },
-  {
     name: 'listgc',
     emoji: '📋',
-    category: 'privacy',
+    category: 'group',
     desc: 'Liste les groupes où se trouve le bot',
     usage: 'listgc',
     run: async (ctx) => {

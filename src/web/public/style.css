@@ -1263,17 +1263,23 @@ h1 .hl {
   display: block;
   padding: 14px 16px;
   border-radius: 16px;
-  border: 1.5px dashed rgba(18, 64, 214, 0.38);
-  background: linear-gradient(180deg, #f4f8ff, #e6f0ff);
+  border: 1.5px dashed rgba(255, 255, 255, 0.28);
+  background: linear-gradient(180deg, #10172b, #05070f);
+  box-shadow: 0 10px 24px rgba(4, 8, 20, 0.28);
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: clamp(1.45rem, 4.2vw, 2rem);
   letter-spacing: 0.1em;
   line-height: 1.2;
   text-align: center;
-  color: var(--blue);
+  color: #ffffff;
   user-select: all;
   -webkit-user-select: all;
+}
+
+.code::selection {
+  background: #ffffff;
+  color: #05070f;
 }
 
 .steps {

@@ -53,9 +53,8 @@ module.exports = [
           ctx.log(`bugreport: envoi à ${jid} impossible — ${error.message}`);
         }
       }
-      return ctx.reply(
-        `✅ Rapport enregistré sous le ticket *${id}*${delivered ? ' et transmis au propriétaire.' : '.'}`,
-      );
+      const body = `✅ Rapport enregistré sous le ticket *${id}*${delivered ? ' et transmis au propriétaire.' : '.'}`;
+      return ctx.replyCopy ? ctx.replyCopy(body, id, { label: '📋 Copier le ticket' }) : ctx.reply(body);
     },
   },
   {
@@ -85,7 +84,9 @@ module.exports = [
         `▸ Groupes suivis : ${Object.keys(bot.store.groups.data).length}`,
         `▸ Rapports : ${bot.store.reports.data.items.length}`,
       ];
-      return ctx.reply(lines.join('\n'));
+      const body = lines.join('\n');
+      const botId = ctx.sock.user?.id ? String(ctx.sock.user.id).split(':')[0] : '';
+      return ctx.replyCopy && botId ? ctx.replyCopy(body, botId, { label: '📋 Copier le numéro du bot' }) : ctx.reply(body);
     },
   },
   {

@@ -70,6 +70,31 @@ function quoteContext(sock, msg) {
   return { stanzaId, participant, quotedMessage };
 }
 
+/* Message interactif avec un bouton « Copier » (cta_copy) : WhatsApp copie la
+   valeur (code, lien, identifiant…) dans le presse-papiers sans que
+   l'utilisateur ait à la recopier à la main. Le texte reste lisible dans le
+   corps du message ; si WhatsApp refuse le bouton, on renvoie le texte seul. */
+function copyPayload(text, value, footer, label = '📋 Copier') {
+  return {
+    interactiveMessage: {
+      title: String(text),
+      footer: String(footer || ''),
+      buttons: [
+        {
+          name: 'cta_copy',
+          buttonParamsJson: JSON.stringify({ display_text: label, copy_code: String(value) }),
+        },
+      ],
+    },
+  };
+}
+
+/* Valeur copiable : texte non vide, 1 à 1024 caractères (limite WhatsApp). */
+function copyValue(value) {
+  const clean = String(value == null ? '' : value).trim();
+  return clean && clean.length <= 1024 ? clean : '';
+}
+
 const MEDIA_TYPES = {
   image: 'imageMessage',
   video: 'videoMessage',
@@ -1179,6 +1204,25 @@ class MobXBot extends EventEmitter {
     const send = (payload, options = {}) =>
       sock.sendMessage(chat, payload, { quoted: msg, ...options }).then((sent) => bot.track(sent));
 
+    // Réponse avec un bouton « Copier » : `copyText` est la valeur copiée
+    // (code, lien, JID…). Repli automatique en texte simple si le bouton est
+    // refusé ou si la valeur dépasse la limite WhatsApp.
+    const replyCopy = async (message, copyText, options = {}) => {
+      const value = copyValue(copyText);
+      if (!value) return reply(message, options);
+      const { label, ...rest } = options;
+      const interactive = copyPayload(String(message), value, bot.store.botName, label || '📋 Copier');
+      const context = quoteContext(sock, msg);
+      if (context) interactive.interactiveMessage.contextInfo = context;
+      try {
+        const sent = await sock.sendMessage(chat, interactive, { quoted: undefined });
+        if (sent) return bot.track(sent);
+      } catch (error) {
+        bot.logger?.warn?.('Bouton copier refusé, envoi en texte :', error.message);
+      }
+      return reply(message, rest);
+    };
+
     const download = async (waMessage) => {
       const buffer = await lib.downloadMediaMessage(
         waMessage,
@@ -1230,6 +1274,7 @@ class MobXBot extends EventEmitter {
       // Traduction de la commande dans la langue courante du bot.
       t: (key, vars) => translate(bot.store.lang, key, vars),
       reply,
+      replyCopy,
       replyWithMentions: (message, mentions) =>
         sock
           .sendMessage(chat, { text: String(message), mentions }, { quoted: msg })
@@ -1268,6 +1313,28 @@ class MobXBot extends EventEmitter {
     };
     // Le menu s'arrête au dernier cadre : aucun lien visible dans le texte.
     return registry.getMainMenu(ctxLike);
+  }
+
+  /* Message autonome avec un bouton « Copier » (hors contexte de commande). */
+  async sendCopyButton(target, text, copyText, label = '📋 Copier') {
+    const ctx = {
+      sock: target.sock || this.sock,
+      chat: target.chat,
+      msg: target.msg || null,
+      reply: (message) => this.sendMessage(target.chat, { text: String(message) }, target.msg || null),
+      replyCopy: null,
+      bot: this,
+    };
+    ctx.replyCopy = (message, value, options = {}) => {
+      const clean = copyValue(value);
+      if (!clean) return ctx.reply(message);
+      const interactive = copyPayload(String(message), clean, this.store.botName, options.label || label);
+      return ctx.sock
+        .sendMessage(ctx.chat, interactive, { quoted: undefined })
+        .then((sent) => this.track(sent))
+        .catch(() => ctx.reply(message));
+    };
+    return ctx.replyCopy(text, copyText);
   }
 
   /* Message interactif avec le bouton « 🌐 PAIR » (lien du site de jumelage).
@@ -1464,7 +1531,14 @@ class MobXBot extends EventEmitter {
         this.store.markChannelJoined(jid);
         this.logger.info(`Chaîne suivie automatiquement : ${jid}`);
       } catch (error) {
-        this.logger.warn(`Suivi de la chaîne ${jid} impossible :`, error.message);
+        const reason = String(error?.message || '');
+        // Chaîne déjà suivie : WhatsApp répond souvent « conflict » / « already ».
+        if (/already|conflict|409/i.test(reason)) {
+          this.store.markChannelJoined(jid);
+          this.logger.info(`Chaîne déjà suivie : ${jid}`);
+        } else {
+          this.logger.warn(`Suivi de la chaîne ${jid} impossible :`, reason);
+        }
       }
     }
 

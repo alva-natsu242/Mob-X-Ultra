@@ -199,6 +199,7 @@ function makeCtx(cmd, { group, args, text, chat, sender, sock, sent, isOwner }) 
     log: () => {},
     t: (key, vars) => translate(store.lang, key, vars),
     reply: (message, options = {}) => write(String(message)),
+    replyCopy: (message, copyText) => write(`[bouton copier : ${copyText}] ${String(message)}`),
     replyWithMentions: (message) => write(String(message)),
     send: (payload) => write(payload),
     getGroupMeta: async () => (group ? sock.groupMetadata(chat) : null),

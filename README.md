@@ -126,6 +126,9 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
    | `PAIR_URL` | `https://mob-x-ultra.vercel.app` | Adresse du site montrée par le bot Telegram pour se connecter avant de jumeler |
    | `AUTO_JOIN_CHANNELS` | `120363…@newsletter,…` | Chaînes suivies à la connexion (vide = désactivé ; défaut : les 2 chaînes officielles) |
    | `AUTO_JOIN_GROUP` | `https://chat.whatsapp.com/…` | Groupe rejoint à la connexion, lien ou code (vide = désactivé ; défaut : groupe officiel) |
+   | `DAVIDCYRIL_API_KEY` | `ta-clé` | Clé de l'API davidcyril pour les téléchargements (en-tête `X-API-Key`). À mettre seulement dans les variables de l'hébergeur, jamais dans le code |
+   | `COBALT_API_URL` | `https://api.cobalt.tools` | Instance cobalt de repli quand davidcyril et drextrash échouent (vide = repli désactivé) |
+   | `COBALT_API_KEY` | `jeton` | Jeton de l'instance cobalt (en-tête `Authorization: Api-Key …`), si elle en demande un |
 
    > **Port** : idéalement, ne fixe pas `PORT` toi-même sur Railway. Railway fournit
    > `PORT` et y fait pointer ton domaine. Par défaut, le bot écoute sur `PORT`, sur 8080
@@ -191,12 +194,19 @@ aucun compte Google). Sans cookie de session valide, `/api/status` et `/api/pair
 - **Comptes** : `data/accounts.json` (mots de passe hachés scrypt + sel, jetons de session
   aléatoires dont seul le SHA-256 est gardé). Session de 7 jours (cookie `mx_auth` HttpOnly,
   SameSite=Lax), 10 essais de connexion par IP toutes les 10 minutes maximum.
-- **Bot Telegram** : avant de jumeler, le bot demande de se connecter sur le site. Dans
-  Telegram, l'utilisateur envoie `/login <nom>` : le bot surveille alors le site et, dès que
-  le compte se connecte (fenêtre de 30 minutes, session active), il relie la discussion au
-  compte et débloque `/pair`. Sans connexion récente, `/pair` et le bouton « Link a number »
-  renvoient vers la page de connexion. `/linkuser <nom> [id Telegram]` permet à l'admin de
-  relier un compte à une discussion.
+- **Bot Telegram** : avant de jumeler, le bot demande de se connecter avec le compte du site.
+  Deux méthodes, mêmes identifiants que le site :
+  1. **Directement dans Telegram** : `/login <nom> <mot de passe>` (ex. `/login natsu 123456`).
+     Le bot vérifie le mot de passe, ouvre une session et relie la discussion au compte :
+     `/pair` est débloqué tout de suite. Le message qui contient le mot de passe est supprimé
+     dès que possible, aucun message du bot ne le répète, et 10 échecs en 10 minutes bloquent
+     les essais pendant 10 minutes.
+  2. **Via le site** : `/login <nom>` seul ; le bot surveille alors le site et, dès que le
+     compte s'y connecte (fenêtre de 30 minutes, session active), il relie la discussion au
+     compte et débloque `/pair`.
+  Sans connexion récente, `/pair` et le bouton « 🔗 PAIR » renvoient vers les étapes de
+  connexion. `/linkuser <nom> [id Telegram]` permet à l'admin de relier un compte à une
+  discussion.
 
 ## Jumelage sur le site
 
@@ -251,13 +261,20 @@ moi-même » : ces messages arrivent avec `fromMe = true`, le bot les reconnaît
 
 | Public | Admin (`TELEGRAM_ADMIN_IDS`) |
 | --- | --- |
-| `/start` · `/pair` · `/runtime` · `/ping` · `/writedev [message]` · `/help` · `/id` · `/cancel` | `/alive` · `/listpair` · `/delpair <number\|all>` · `/stopbot` · `/startbot` · `/xbug <message>` · `/spamnumber <number> <count 1-10> <message>` · `/broadcast <message>` |
+| `/start` · `/login <name> <password>` · `/pair` · `/runtime` · `/ping` · `/writedev [message]` · `/help` · `/id` · `/cancel` | `/alive` · `/listpair` · `/delpair <number\|all>` · `/stopbot` · `/startbot` · `/xbug <message>` · `/spamnumber <number> <count 1-10> <message>` · `/broadcast <message>` · `/adduser` · `/deluser` · `/users` · `/linkuser` |
+
+`/help` (et juste après une connexion réussie avec `/login`) envoie une **carte de menu**
+style Dentsu Crash : en-tête (`Name`, `Owner`, `Version`, `Status`, `Prefix`, `Chat`) puis les
+sections `『 LOGIN MENU 』`, `『 PUBLIC MENU 』` et `『 ADMIN MENU 』` (cette dernière seulement
+pour les administrateurs), chaque commande sur une ligne `» /commande …`. Les boutons du
+menu `/start` sont courts : `🔗 PAIR`, `🛒 BUY`, `⚡ PING`, `⏱ RUN`, `👨‍💻 DEV`, `📢 CHN`.
 
 `/writedev` and `/xbug` go to the admin chats; the developer account is `https://t.me/Natsu_or_Dentsu`
 (`TELEGRAM_DEV_URL`). `/spamnumber` is capped at 10 sends.
 
-- The `/start` menu ends with a **🛒 BUY FILE** button (Telegram `t.me/Natsu_or_Dentsu` + WhatsApp
-  `+242 05 332 3191`) and a **📢 CHN · @DPLOIEMENT_DUN_BOT2** button.
+- The `/start` menu buttons are short: **🔗 PAIR**, **🛒 BUY**, **⚡ PING**, **⏱ RUN**,
+  **👨‍💻 DEV**, **📢 CHN** (channel `@DPLOIEMENT_DUN_BOT2`). **🛒 BUY** shows both contacts
+  (`t.me/Natsu_or_Dentsu` + WhatsApp `+242 05 332 3191`).
 - `/broadcast <message>` sends the announcement to every private chat that started the bot with
   `/start` (stored in `data/telegram-users.json`, so it survives restarts).
 - `/xbug <message>` is a bug report. `/xbug <number> <reason>` logs a **user report** for the
@@ -308,6 +325,7 @@ src/
   menu.js                 menus texte (principal + catégories) et message de bienvenue
   sessions.js             SessionManager : jusqu'à 100 sessions, jumelage, migration, actions
   telegram.js             jumelage par Telegram (API Bot, long polling, /pair)
+  downloads.js            cascade de téléchargement : davidcyril → drextrash → cobalt
   bot.js                  une session WhatsApp (connexion, routage, anti-lien, bienvenue, auto-join)
   commands/
     index.js              registre (30 commandes) et accès aux menus
@@ -323,6 +341,29 @@ assets/
   menu.jpg                photo du menu (identique pour tous les bots)
 data/                     session WhatsApp et réglages (ignoré par git)
 ```
+
+## Téléchargements (cascade davidcyril → drextrash → cobalt)
+
+Les commandes qui téléchargent un média ou des paroles (`.play`, `.ytmp3`, `.ytmp4`,
+`.tiktok`, `.instagram`, `.fb`, `.spotify`, `.lyrics`, recherche `.yts`) passent par
+`src/downloads.js`. Pour chaque demande, les sources sont essayées dans cet ordre et la
+première qui répond gagne :
+
+1. **davidcyril** — `https://apis.davidcyril.name.ng` (MP3/MP4 YouTube, TikTok, Facebook,
+   Instagram, Spotify, paroles). Si `DAVIDCYRIL_API_KEY` est définie, elle est envoyée dans
+   l'en-tête `X-API-Key` ; sinon l'API est appelée sans clé (certaines routes peuvent refuser).
+2. **drextrash** — `https://api.drextrash.online` (recherche YouTube, MP3/MP4, TikTok,
+   Instagram, Spotify, paroles).
+3. **cobalt** — uniquement si `COBALT_API_URL` est définie (jeton facultatif
+   `COBALT_API_KEY`).
+
+Chaque source a un délai court (12 s pour les infos, 45 s pour le fichier) : en cas d'échec,
+la suivante prend le relais. Le fichier est ensuite envoyé directement dans la discussion
+(audio, vidéo, document) ; s'il dépasse la limite WhatsApp (60 Mo audio, 80 Mo vidéo) ou si
+le téléchargement échoue, le bot renvoie le lien avec un bouton **📋 Copier**.
+
+Un titre sans lien est d'abord converti en lien YouTube (recherche drextrash, puis page
+publique YouTube en repli) avant d'interroger davidcyril.
 
 ## Notes techniques
 

@@ -26,6 +26,7 @@ const { t } = require('./i18n');
 const CATEGORIES = {
   system: { key: 'system', title: '𝗦𝘆𝘀𝘁𝗲𝗺', hint: 'Commandes de base du bot' },
   privacy: { key: 'privacy', title: '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', hint: 'Réglages, protection et confidentialité' },
+  chat: { key: 'chat', title: '𝗖𝗵𝗮𝘁', hint: 'Conversation : archiver, épingler, lire, transférer' },
   media: { key: 'media', title: '𝗠𝗲𝗱𝗶𝗮', hint: 'Téléchargements et conversions' },
   group: { key: 'group', title: '𝗚𝗿𝗼𝘂𝗽', hint: 'Gestion des groupes' },
   ai: { key: 'ai', title: 'AI', hint: 'Intelligence artificielle et images' },
@@ -35,7 +36,7 @@ const CATEGORIES = {
   compliment: { key: 'compliment', title: '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁', hint: 'Mots doux et compliments' },
 };
 
-const ORDER = ['system', 'privacy', 'media', 'group', 'ai', 'personal', 'game', 'fun', 'compliment'];
+const ORDER = ['system', 'privacy', 'chat', 'media', 'group', 'ai', 'personal', 'game', 'fun', 'compliment'];
 
 const BOX_TOP = '╭────────────────╮';
 const BOX_BOTTOM = '╰────────────────╯';

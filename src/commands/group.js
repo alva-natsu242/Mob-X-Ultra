@@ -49,7 +49,7 @@ async function mentionList(ctx, members, text) {
 }
 
 module.exports = [
-  adminAction('add', 'add', 'add', 'Ajoute un numéro dans le groupe', ['ajouter']),
+  adminAction('add', 'add', 'add', 'Ajoute un numéro dans le groupe', ['ajouter', 'groupadd']),
   adminAction('kick', 'remove', 'kick', 'Expulse un membre (mention, réponse ou numéro)', ['remove', 'expulser']),
   adminAction('promote', 'promote', 'promote', 'Promeut un membre administrateur', ['admin']),
   adminAction('demote', 'demote', 'demote', 'Retire les droits d\'administrateur d\'un membre', ['unadmin']),
@@ -153,7 +153,9 @@ module.exports = [
     aliases: ['linkgc', 'linkgroup'],
     run: async (ctx) => {
       const code = await ctx.sock.groupInviteCode(ctx.chat);
-      return ctx.reply(`🔗 *Lien du groupe*\nhttps://chat.whatsapp.com/${code}`);
+      const link = `https://chat.whatsapp.com/${code}`;
+      const body = `🔗 *Lien du groupe*\n${link}`;
+      return ctx.replyCopy ? ctx.replyCopy(body, link, { label: '📋 Copier le lien' }) : ctx.reply(body);
     },
   },
   {
@@ -167,7 +169,9 @@ module.exports = [
     run: async (ctx) => {
       await ctx.sock.groupRevokeInvite(ctx.chat);
       const code = await ctx.sock.groupInviteCode(ctx.chat);
-      return ctx.reply(`♻️ Nouveau lien d'invitation :\nhttps://chat.whatsapp.com/${code}`);
+      const link = `https://chat.whatsapp.com/${code}`;
+      const body = `♻️ Nouveau lien d'invitation :\n${link}`;
+      return ctx.replyCopy ? ctx.replyCopy(body, link, { label: '📋 Copier le lien' }) : ctx.reply(body);
     },
   },
   {
@@ -331,7 +335,9 @@ module.exports = [
       const participants = [ctx.senderNumber, botJid].filter(Boolean).map((n) => `${n}@s.whatsapp.net`);
       const created = await ctx.sock.groupCreate(subject.slice(0, 60), [...new Set(participants)]);
       const code = await ctx.sock.groupInviteCode(created.id).catch(() => '');
-      return ctx.reply(`🆕 Groupe créé : *${created.subject || subject}*\n${code ? `Lien : https://chat.whatsapp.com/${code}` : ''}`);
+      const link = code ? `https://chat.whatsapp.com/${code}` : '';
+      const body = `🆕 Groupe créé : *${created.subject || subject}*\n${code ? `Lien : ${link}` : ''}`;
+      return link && ctx.replyCopy ? ctx.replyCopy(body, link, { label: '📋 Copier le lien' }) : ctx.reply(body);
     },
   },
   {

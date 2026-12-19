@@ -161,7 +161,8 @@ module.exports = [
         if (meta) lines.push(`▸ Groupe : ${meta.subject || '—'} (${(meta.participants || []).length} membres)`);
       }
       if (q) lines.push(`▸ Message cité : ${q.key?.id || '—'}${q.key?.participant ? ` de ${q.key.participant}` : ''}`);
-      return ctx.reply(lines.join('\n'));
+      const body = lines.join('\n');
+      return ctx.replyCopy ? ctx.replyCopy(body, ctx.chat, { label: '📋 Copier le JID' }) : ctx.reply(body);
     },
   },
   {
@@ -250,7 +251,7 @@ module.exports = [
   {
     name: 'base64',
     emoji: '🔐',
-    category: 'system',
+    category: 'personal',
     desc: 'Encode un texte en base64 (ou décode avec -d)',
     usage: 'base64 <texte> | base64 -d <base64>',
     run: async (ctx) => {
@@ -266,7 +267,8 @@ module.exports = [
         return ctx.reply(`🔓 Texte décodé :\n${out.slice(0, 3000)}`);
       }
       const out = Buffer.from(text, 'utf8').toString('base64');
-      return ctx.reply(`🔐 Base64 :\n${out.slice(0, 3000)}`);
+      const body = `🔐 Base64 :\n${out.slice(0, 3000)}`;
+      return ctx.replyCopy ? ctx.replyCopy(body, out, { label: '📋 Copier le code' }) : ctx.reply(body);
     },
   },
   {
@@ -293,7 +295,7 @@ module.exports = [
   {
     name: 'delcmd',
     emoji: '🗑️',
-    category: 'privacy',
+    category: 'system',
     desc: 'Supprime une commande personnalisée',
     usage: 'delcmd <nom>',
     ownerOnly: true,
@@ -306,7 +308,7 @@ module.exports = [
   {
     name: 'setcmd',
     emoji: '✏️',
-    category: 'privacy',
+    category: 'system',
     desc: 'Modifie une commande personnalisée (ou la crée)',
     usage: 'setcmd <nom> <réponse>',
     ownerOnly: true,
@@ -322,7 +324,7 @@ module.exports = [
   {
     name: 'listcmd',
     emoji: '📋',
-    category: 'privacy',
+    category: 'system',
     desc: 'Liste les commandes personnalisées',
     usage: 'listcmd',
     run: async (ctx) => {
@@ -336,7 +338,7 @@ module.exports = [
   {
     name: 'allowcmd',
     emoji: '🔓',
-    category: 'privacy',
+    category: 'system',
     desc: 'Active ou désactive une commande personnalisée',
     usage: 'allowcmd <nom> on|off',
     ownerOnly: true,

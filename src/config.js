@@ -122,6 +122,15 @@ const config = {
   // Lien du site de jumelage déployé sur Vercel : c'est l'URL du bouton
   // « 🌐 PAIR » en bas du menu. Mets PAIR_URL sur Railway/Vercel après le déploiement.
   pairUrl: (process.env.PAIR_URL || 'https://mob-x-ultra.vercel.app').replace(/\/+$/, ''),
+
+  // ── Téléchargements (cascade : davidcyril → drextrash → cobalt) ──────────
+  // Clé de l'API davidcyril (facultative) envoyée dans l'en-tête X-API-Key.
+  // À définir dans les variables d'environnement de l'hébergeur, jamais ici.
+  davidcyrilKey: (process.env.DAVIDCYRIL_API_KEY || '').trim(),
+  // Instance cobalt de repli (ex. https://api.cobalt.tools) et jeton éventuel.
+  // Vide = repli cobalt désactivé.
+  cobaltApiUrl: (process.env.COBALT_API_URL || '').trim(),
+  cobaltApiKey: (process.env.COBALT_API_KEY || '').trim(),
 };
 
 module.exports = { config, parseChannels, parseInviteCode };

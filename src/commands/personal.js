@@ -43,22 +43,6 @@ function phoneNumber(ctx) {
 
 module.exports = [
   {
-    name: 'auto-react',
-    emoji: '😀',
-    category: 'personal',
-    desc: 'Réagit automatiquement aux messages privés (alias de autoreact)',
-    usage: 'auto-react on|off',
-    run: async (ctx) => {
-      const { parseSwitch } = require('./_helpers');
-      const wanted = parseSwitch(ctx.args[0]);
-      if (wanted === null) {
-        return ctx.reply(`⚙️ *Auto-react* : ${ctx.bot.store.getCfg('autoreact') ? 'activé ✅' : 'désactivé ❌'}\nUsage : ${ctx.prefix}auto-react on|off`);
-      }
-      ctx.bot.store.setCfg('autoreact', wanted);
-      return ctx.reply(`✅ *Auto-react* ${wanted ? 'activé' : 'désactivé'}.`);
-    },
-  },
-  {
     name: 'calculate',
     emoji: '🧮',
     category: 'personal',
@@ -87,7 +71,8 @@ module.exports = [
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?';
       const bytes = crypto.randomBytes(length);
       const pass = [...bytes].map((b) => chars[b % chars.length]).join('');
-      return ctx.reply(`🔑 *Mot de passe (${length} caractères)*\n\`${pass}\`\n\n_Ne le partage avec personne._`);
+      const text = `🔑 *Mot de passe (${length} caractères)*\n\`${pass}\`\n\n_Ne le partage avec personne._`;
+      return ctx.replyCopy ? ctx.replyCopy(text, pass, { label: '📋 Copier le mot de passe' }) : ctx.reply(text);
     },
   },
   {
@@ -105,17 +90,41 @@ module.exports = [
   },
   {
     name: 'idch',
+    emoji: '📡',
+    category: 'personal',
+    desc: 'Convertit un lien de chaîne WhatsApp en identifiant newsletter (@newsletter)',
+    usage: 'idch <lien ou identifiant de chaîne>',
+    aliases: ['checkidch', 'channelid'],
+    run: async (ctx) => {
+      const raw = argText(ctx);
+      if (!raw) return ctx.reply(`📡 Usage : ${ctx.prefix}idch https://whatsapp.com/channel/0029Vb…`);
+      const match = raw.match(/(?:channel\/)?(\d{10,})/);
+      if (!match) return ctx.reply('❌ Identifiant de chaîne introuvable dans ce lien.');
+      const jid = `${match[1]}@newsletter`;
+      const text = [
+        '📡 *Chaîne WhatsApp → newsletter*',
+        `▸ Lien : https://whatsapp.com/channel/${match[1]}`,
+        `▸ Identifiant : \`${jid}\``,
+        '',
+        `▸ Pour la suivre : ajoute-le à AUTO_JOIN_CHANNELS ou utilise ${ctx.prefix}connect.`,
+      ].join('\n');
+      return ctx.replyCopy ? ctx.replyCopy(text, jid) : ctx.reply(text);
+    },
+  },
+  {
+    name: 'onwa',
     emoji: '🪪',
     category: 'personal',
     desc: 'Vérifie si un numéro est inscrit sur WhatsApp',
-    usage: 'idch <numéro>',
-    aliases: ['onwa'],
+    usage: 'onwa <numéro>',
     run: async (ctx) => {
       const target = cleanNumber(ctx.args[0] || '');
-      if (target.length < 8 || target.length > 15) return ctx.reply(`🪪 Usage : ${ctx.prefix}idch 24206xxxxxxx`);
+      if (target.length < 8 || target.length > 15) return ctx.reply(`🪪 Usage : ${ctx.prefix}onwa 24206xxxxxxx`);
       const res = await ctx.sock.onWhatsApp(`${target}@s.whatsapp.net`);
       const found = (res || []).find((item) => item.exists);
-      return ctx.reply(found ? `🪪 +${target} est sur WhatsApp ✅\n▸ JID : ${found.jid}` : `🪪 +${target} n'est pas sur WhatsApp ❌`);
+      if (!found) return ctx.reply(`🪪 +${target} n'est pas sur WhatsApp ❌`);
+      const text = `🪪 +${target} est sur WhatsApp ✅\n▸ JID : \`${found.jid}\``;
+      return ctx.replyCopy ? ctx.replyCopy(text, found.jid) : ctx.reply(text);
     },
   },
   {
