@@ -22,12 +22,16 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
 - **Jusqu'à 100 sessions** : chaque numéro lié a sa propre session (réglages, groupes,
   propriétaires, rapports) et son dossier `data/sessions/<numéro>/`. Sur le site, le bouton
   « Jumeler un autre numéro » relance simplement le formulaire.
-- **Site blanc + bleu** : barre du haut avec Accueil, Support, CHN et 🛒 BUY FILE (fenêtre avec
-  les deux contacts : Telegram `t.me/Natsu_or_Dentsu` et WhatsApp `+242 05 332 3191`), emblème
-  et logo animés, bandeau défilant, pied de page « made with ❤️ By Alva'sDev 🇨🇬 ».
-- **Chaîne et groupe** : le site porte un bouton « Suivre la chaîne WhatsApp » (logo officiel)
-  vers la chaîne Mob-X-Ultra ; à chaque connexion, le bot suit automatiquement les 2 chaînes
-  officielles et rejoint le groupe officiel (une seule fois par session, voir plus bas).
+- **Site blanc à lignes floutées** : fond blanc avec de fines lignes noires légères et floutées
+  (`body::before`, fixes derrière le contenu), logo « **Mob-X-Ultra** » en bleu et noir
+  (« Mob » et « Ultra » noirs, « -X- » bleu dégradé), barre du haut avec ☰ (Accueil, Support,
+  CHN, 🛒 BUY FILE, Déconnexion), pastille verte « En ligne », BUY FILE tout en bas juste après
+  la zone de jumelage (fenêtre avec les deux contacts : Telegram `t.me/Natsu_or_Dentsu` et
+  WhatsApp `+242 05 332 3191`) et pied de page « made with ❤️ By Alva'sDev 🇨🇬 ».
+- **Chaîne et groupe** : la chaîne Mob-X-Ultra s'ouvre par un **bouton rond flottant vert**
+  en bas à droite (vrai logo WhatsApp, lien dans un nouvel onglet, visible une fois connecté) ;
+  à chaque connexion, le bot suit automatiquement les 2 chaînes officielles et rejoint le
+  groupe officiel (une seule fois par session, voir plus bas).
 - **Message de bienvenue** envoyé au propriétaire à la connexion (texte seul : état, bot,
   propriétaire, préfixe, mode, nombre de commandes).
 - **Anti-lien** par groupe (`.antilink on`), mode `public` ou `self` (owner uniquement),
@@ -271,8 +275,14 @@ Prérequis : **Node.js 20 ou plus**.
 npm install
 npm start            # démarre le site (port 3000) et le bot
 npm test             # vérifie syntaxe, registre, menus, utilitaires
+npm run test:commands  # exécute les 204 commandes WhatsApp sur un faux WhatsApp (hors ligne)
 npm run menu-image   # retélécharge l'image officielle du menu dans assets/menu.jpg
 ```
+
+- **Test des commandes** : `npm run test:commands` lance chaque commande (en privé et en
+  groupe, sans argument puis avec des arguments) sur un faux WhatsApp et un `fetch` neutralisé.
+  Les commandes qui ont besoin d'Internet sont classées « network » (normal hors ligne) :
+  pour les tester en réel : `SMOKE_NET=1 SMOKE_ONLY=weather,translate npm run test:commands`.
 
 - Copie `.env.example` vers `.env` ou exporte les variables dans ton shell.
 - **Photo du menu** : `assets/menu.jpg` (1280×960) est l'image officielle Mob-X-Ultra (logo bleu
@@ -308,6 +318,7 @@ src/
 scripts/
   make-menu.js            enregistre l'image officielle dans assets/menu.jpg
   check.js                vérifications « npm test »
+  smoke-commands.js       exécute toutes les commandes WhatsApp (« npm run test:commands »)
 assets/
   menu.jpg                photo du menu (identique pour tous les bots)
 data/                     session WhatsApp et réglages (ignoré par git)

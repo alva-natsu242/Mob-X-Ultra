@@ -12,7 +12,8 @@
   "scripts": {
     "start": "node index.js",
     "menu-image": "node scripts/make-menu.js",
-    "test": "node scripts/check.js"
+    "test": "node scripts/check.js",
+    "test:commands": "node scripts/smoke-commands.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "npm:baileys-2026@^1.3.0",

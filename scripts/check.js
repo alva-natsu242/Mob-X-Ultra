@@ -117,6 +117,11 @@ async function main() {
   assert(registry.get('calc').name === 'calculate', 'alias calc → calculate');
   assert(registry.get('self').name === 'mode', 'alias self → mode');
   assert(registry.get('prefix').name === 'setprefix', 'alias prefix → setprefix');
+  assert(
+    fs.existsSync(path.join(ROOT, 'scripts/smoke-commands.js')) &&
+      JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['test:commands'] === 'node scripts/smoke-commands.js',
+    'smoke test des commandes WhatsApp (npm run test:commands) présent',
+  );
 
   /* 3. Menus ------------------------------------------------------------ */
   section('Menus');
@@ -620,15 +625,41 @@ async function main() {
     appJs.includes('mx-attempt') && appJs.includes('mx-linked') && appJs.includes('?attempt='),
     'app.js : suit la tentative du visiteur (?attempt=) et mémorise l\'état lié (sessionStorage)',
   );
+  const waFloatHtml = (html.match(/<a\s+class="wa-float"[\s\S]*?<\/a>/) || [''])[0];
   assert(
-    html.includes('https://whatsapp.com/channel/0029VbCIxciCsU9YqWtYas0g') &&
-      html.includes('btn-channel') &&
-      html.includes('wa-logo') &&
-      html.includes('Suivre la chaîne WhatsApp') &&
-      /class="wa-logo"[\s\S]*?<path[\s\S]*?M17\.472/.test(html),
-    'site : bouton « Suivre la chaîne WhatsApp » avec le logo WhatsApp et le bon lien',
+    waFloatHtml.includes('id="wa-float"') &&
+      waFloatHtml.includes('href="https://whatsapp.com/channel/0029VbCIxciCsU9YqWtYas0g"') &&
+      waFloatHtml.includes('target="_blank"') &&
+      waFloatHtml.includes('rel="noopener noreferrer"') &&
+      waFloatHtml.includes('data-i18n-aria="hero.channel"') &&
+      waFloatHtml.includes('data-i18n-title="hero.channel"') &&
+      /class="wa-logo"[\s\S]*?<path[\s\S]*?M17\.472/.test(waFloatHtml) &&
+      !html.includes('btn-channel') &&
+      !html.includes('intro-actions') &&
+      html.indexOf('id="wa-float"') > html.indexOf('<footer'),
+    'site : chaîne WhatsApp en bouton rond flottant (#wa-float, vrai logo WhatsApp, lien dans un nouvel onglet) et plus de bouton dans l\'accueil',
   );
-  assert(css.includes('.btn-channel') && css.includes('.wa-logo'), 'style : styles du bouton chaîne et du logo');
+  assert(
+    /\.wa-float\s*\{[\s\S]{0,600}?position:\s*fixed/.test(css) &&
+      /\.wa-float\s*\{[\s\S]{0,900}?border-radius:\s*50%/.test(css) &&
+      /\.wa-float\s*\{[\s\S]{0,900}?background:\s*#25d366/.test(css) &&
+      /\.wa-float\s*\{[\s\S]{0,900}?right:/.test(css) &&
+      /\.wa-float\s*\{[\s\S]{0,900}?bottom:/.test(css) &&
+      !css.includes('.btn-channel'),
+    'style : bouton rond flottant vert WhatsApp en bas à droite (fixed, border-radius 50%, #25d366)',
+  );
+  const buyBottomHtml = (html.match(/<button[^>]*id="buy-bottom"[\s\S]*?<\/button>/) || [''])[0];
+  assert(
+    buyBottomHtml.includes('data-dialog="buy"') &&
+      buyBottomHtml.includes('BUY FILE') &&
+      buyBottomHtml.includes('class="cart-ico"') &&
+      html.indexOf('id="view-connected"') < html.indexOf('id="buy-bottom"') &&
+      html.indexOf('class="ribbon"') < html.indexOf('id="buy-bottom"') &&
+      html.indexOf('id="buy-bottom"') < html.indexOf('<footer') &&
+      /\.buy-bottom\s*\{[\s\S]{0,300}?border:\s*1\.5px solid var\(--blue\)/.test(css) &&
+      /\.cart-ico\s*\{/.test(css),
+    'site : BUY FILE (#buy-bottom) en bas juste après la zone de jumelage (sous le ruban) et ouvre la fenêtre BUY FILE',
+  );
   const htmlNoLink = html.replace(/<a[\s\S]*?<\/a>/g, '').replace(/https:\/\/fonts\.(googleapis|gstatic)\.com/g, '');
   assert(
     !/https?:\/\//.test(htmlNoLink),
@@ -711,11 +742,37 @@ async function main() {
     'app.js : ☰ ouvre/ferme le panneau (aria-expanded, clic extérieur, Échap)',
   );
   assert(
-    /--bg:\s*#dde5f3/i.test(css) &&
+    /--bg:\s*#ffffff/i.test(css) &&
       /body\s*\{[\s\S]*?background-color:\s*var\(--bg\)/.test(css) &&
-      /\.console\s*\{[\s\S]*?background:\s*var\(--white\)/.test(css) &&
-      !/body\s*\{[\s\S]*?background-color:\s*var\(--white\)/.test(css),
-    'style : fond bleu-gris adouci (--bg) et cartes blanches conservées',
+      /body::before\s*\{[\s\S]*?position:\s*fixed/.test(css) &&
+      /body::before\s*\{[\s\S]*?repeating-linear-gradient\([\s\S]*?rgba\(8,\s*13,\s*30,/.test(css) &&
+      /body::before\s*\{[\s\S]*?filter:\s*blur\(/.test(css) &&
+      /body::before\s*\{[\s\S]*?pointer-events:\s*none/.test(css) &&
+      /\.page\s*\{[\s\S]*?z-index:\s*1/.test(css) &&
+      /\.console\s*\{[\s\S]*?background:\s*var\(--white\)/.test(css),
+    'style : fond blanc (--bg #ffffff) avec lignes noires légères floutées (body::before) et cartes blanches conservées',
+  );
+  assert(
+    /<span class="brand-word"><span class="bw-mob">Mob<\/span><span class="bw-x">-X-<\/span><span class="bw-ultra">Ultra<\/span><\/span>/.test(html) &&
+      /\.bw-mob,\s*\n?\.bw-ultra\s*\{[\s\S]{0,80}?color:\s*#070b1a/.test(css) &&
+      /\.bw-x\s*\{[\s\S]{0,220}?background:\s*linear-gradient\(135deg, #2f7bff/.test(css) &&
+      /\.bw-x\s*\{[\s\S]{0,300}?background-clip:\s*text/.test(css),
+    'site : logo « Mob-X-Ultra » en bleu et noir (Mob / Ultra noirs, -X- bleu dégradé)',
+  );
+  assert(
+    /<span class="pill" id="state-pill" data-state="idle">/.test(html) &&
+      /<span id="state-label" data-i18n="state.idle">En ligne<\/span>/.test(html) &&
+      appJs.includes("'state.idle': 'En ligne',") &&
+      appJs.includes("'state.idle': 'Online',") &&
+      /\.pill\[data-state='idle'\] i\s*\{[\s\S]{0,40}?background:\s*#16a34a/.test(css),
+    'site : pastille « En ligne » / « Online » (verte) quand le serveur répond',
+  );
+  assert(
+    appJs.includes("for (const el of document.querySelectorAll('[data-i18n-title]')) el.setAttribute('title', t(el.dataset.i18nTitle));") &&
+      appJs.includes("'hero.channel': 'Suivre la chaîne WhatsApp',") &&
+      appJs.includes("'hero.channel': 'Follow the WhatsApp channel',") &&
+      appJs.includes("t(pillState === 'offline' ? 'status.offline' : `state.${pillState}`)"),
+    'app.js : titre/aria du bouton flottant traduits en FR/EN et pastille hors ligne lisible après changement de langue',
   );
   const gateHtml = (html.match(/<section class="gate" id="gate"[\s\S]*?<\/section>/) || [''])[0];
   const appHtmlIndex = html.indexOf('<div id="app"');

@@ -5,9 +5,9 @@
 
 :root {
   --white: #ffffff;
-  --bg: #dde5f3;
-  --bg-mid: #e6ecf7;
-  --bg-deep: #d3ddee;
+  --bg: #ffffff;
+  --bg-mid: #fbfcff;
+  --bg-deep: #f3f6fd;
   --paper: #eef2fb;
   --paper-2: #e4ebf8;
   --ink: #0a1740;
@@ -56,15 +56,35 @@ body {
   color: var(--ink);
   background-color: var(--bg);
   background-image:
-    radial-gradient(64rem 34rem at 90% -12%, rgba(77, 151, 255, 0.3), transparent 62%),
-    radial-gradient(52rem 32rem at -12% 18%, rgba(18, 64, 214, 0.2), transparent 62%),
-    radial-gradient(46rem 30rem at 50% 112%, rgba(47, 123, 255, 0.18), transparent 64%),
-    radial-gradient(rgba(18, 64, 214, 0.1) 1px, transparent 1px),
-    linear-gradient(180deg, var(--bg) 0%, var(--bg-mid) 46%, var(--bg-deep) 100%);
-  background-size: auto, auto, auto, 24px 24px, auto;
+    radial-gradient(64rem 34rem at 88% -12%, rgba(77, 151, 255, 0.1), transparent 62%),
+    radial-gradient(52rem 32rem at -12% 20%, rgba(18, 64, 214, 0.07), transparent 62%),
+    radial-gradient(46rem 30rem at 50% 112%, rgba(47, 123, 255, 0.06), transparent 64%);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Fond blanc : lignes noires fines, légères et floutées, fixes derrière le
+   contenu (elles ne captent aucun clic). */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -14%;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(
+      114deg,
+      transparent 0 72px,
+      rgba(8, 13, 30, 0.55) 72px 73px,
+      transparent 73px 158px,
+      rgba(8, 13, 30, 0.34) 158px 159px,
+      transparent 159px 246px,
+      rgba(8, 13, 30, 0.2) 246px 246.6px,
+      transparent 246.6px 330px
+    );
+  filter: blur(5px);
+  opacity: 0.26;
 }
 
 ::selection {
@@ -97,6 +117,7 @@ svg {
 
 .page {
   position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 1200px;
   margin: 0 auto;
@@ -117,7 +138,7 @@ svg {
   justify-content: space-between;
   gap: 14px;
   padding: 14px 0;
-  background: rgba(221, 229, 243, 0.82);
+  background: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(191, 208, 245, 0.7);
@@ -293,17 +314,28 @@ svg {
 }
 
 .brand-word {
+  display: inline-flex;
+  align-items: baseline;
   font-family: var(--font-title);
-  font-weight: 700;
-  font-size: 1.08rem;
-  letter-spacing: -0.02em;
-  background: linear-gradient(100deg, var(--ink) 10%, var(--blue) 60%, var(--sky) 100%);
-  background-size: 200% 100%;
+  font-weight: 800;
+  font-size: 1.14rem;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Logo Mob-X-Ultra : « Mob » et « Ultra » noirs, « -X- » bleu. */
+.bw-mob,
+.bw-ultra {
+  color: #070b1a;
+}
+
+.bw-x {
+  background: linear-gradient(135deg, #2f7bff 0%, #1240d6 60%, #0c2fb0 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: word-sheen 7s ease-in-out infinite;
-  white-space: nowrap;
+  padding: 0 0.02em;
 }
 
 /* Panneau déroulant du menu ☰ : les boutons du site sont cachés tant qu'on
@@ -783,13 +815,6 @@ h1 .hl {
   color: var(--ink-soft);
 }
 
-.intro-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 24px;
-}
-
 .points {
   list-style: none;
   padding: 20px 0 0;
@@ -857,21 +882,65 @@ h1 .hl {
   transform: none;
 }
 
-.btn-channel {
-  background: var(--grad);
-  color: #fff;
-  box-shadow: 0 16px 30px -14px rgba(18, 64, 214, 0.75);
-}
-
-.btn-channel:hover {
-  filter: brightness(1.06);
-  box-shadow: 0 20px 34px -14px rgba(18, 64, 214, 0.8);
-}
-
 .wa-logo {
   width: 21px;
   height: 21px;
   flex: none;
+}
+
+/* BUY FILE tout en bas de la colonne de jumelage. */
+.buy-bottom {
+  gap: 9px;
+  background: var(--white);
+  border: 1.5px solid var(--blue);
+  color: var(--blue);
+  box-shadow: 0 14px 28px -18px rgba(18, 64, 214, 0.55);
+}
+
+.buy-bottom:hover {
+  background: var(--sky-soft);
+  transform: translateY(-1px);
+}
+
+.cart-ico {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+
+/* Bouton rond flottant « chaîne WhatsApp » (vrai logo WhatsApp), en bas à
+   droite, visible une fois connecté. */
+.wa-float {
+  position: fixed;
+  right: clamp(14px, 3vw, 26px);
+  bottom: clamp(16px, 3.5vw, 28px);
+  z-index: 45;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  background: #25d366;
+  color: #ffffff;
+  text-decoration: none;
+  box-shadow: 0 16px 30px -8px rgba(18, 140, 80, 0.55), 0 4px 10px rgba(8, 20, 12, 0.18);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.wa-float:hover {
+  background: #1ebe5b;
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 20px 34px -8px rgba(18, 140, 80, 0.62), 0 6px 12px rgba(8, 20, 12, 0.2);
+}
+
+.wa-float:active {
+  transform: scale(0.97);
+}
+
+.wa-float .wa-logo {
+  width: 32px;
+  height: 32px;
 }
 
 .btn-outline {
@@ -1007,6 +1076,10 @@ h1 .hl {
   border-radius: 50%;
   background: #94a3c4;
   flex: none;
+}
+
+.pill[data-state='idle'] i {
+  background: #16a34a;
 }
 
 .pill[data-state='starting'] i {
@@ -1811,6 +1884,23 @@ dialog.sheet::backdrop {
     border-radius: 22px;
   }
 
+  .wa-float {
+    width: 54px;
+    height: 54px;
+    right: 14px;
+    bottom: 16px;
+  }
+
+  /* Le bouton flottant ne recouvre pas les liens du pied de page. */
+  .footer {
+    padding-bottom: 84px;
+  }
+
+  .wa-float .wa-logo {
+    width: 29px;
+    height: 29px;
+  }
+
   .gate .btn-block {
     min-height: 48px;
   }
@@ -1847,14 +1937,6 @@ dialog.sheet::backdrop {
 
   .chip-bolt {
     right: -6px;
-  }
-
-  .intro-actions {
-    width: 100%;
-  }
-
-  .intro-actions .btn {
-    flex: 1 1 100%;
   }
 
   .points {

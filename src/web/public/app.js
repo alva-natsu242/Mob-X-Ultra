@@ -123,7 +123,7 @@
       'hero.point3': 'ton bot reste en ligne',
       'console.step': 'Étape 1 sur 3',
       'console.title': "Jumeler l'appareil",
-      'state.idle': 'Hors ligne',
+      'state.idle': 'En ligne',
       'state.starting': 'Préparation…',
       'state.code': 'Code prêt',
       'state.connected': 'Connecté',
@@ -222,7 +222,7 @@
       'hero.point3': 'your bot stays online',
       'console.step': 'Step 1 of 3',
       'console.title': 'Link your device',
-      'state.idle': 'Offline',
+      'state.idle': 'Online',
       'state.starting': 'Preparing…',
       'state.code': 'Code ready',
       'state.connected': 'Connected',
@@ -313,12 +313,16 @@
     for (const el of document.querySelectorAll('[data-i18n-html]')) el.innerHTML = t(el.dataset.i18nHtml);
     for (const el of document.querySelectorAll('[data-i18n-ph]')) el.setAttribute('placeholder', t(el.dataset.i18nPh));
     for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+    for (const el of document.querySelectorAll('[data-i18n-title]')) el.setAttribute('title', t(el.dataset.i18nTitle));
     for (const btn of document.querySelectorAll('.lang-btn')) {
       btn.setAttribute('aria-pressed', btn.dataset.lang === lang ? 'true' : 'false');
     }
     // Libellés mis à jour par le script : on les réaffiche dans la nouvelle langue.
     if (navPanel && menuToggle) setMenu(!navPanel.hidden);
-    if (pill && pillLabel) pillLabel.textContent = t(`state.${pill.dataset.state || 'idle'}`);
+    if (pill && pillLabel) {
+      const pillState = pill.dataset.state || 'idle';
+      pillLabel.textContent = t(pillState === 'offline' ? 'status.offline' : `state.${pillState}`);
+    }
     if (!busy && pairSubmitLabel) pairSubmitLabel.textContent = t('form.submit');
     if (!loginBusy && loginSubmitLabel) loginSubmitLabel.textContent = t('gate.submit');
     if (!registerBusy && registerSubmitLabel) registerSubmitLabel.textContent = t('reg.submit');
