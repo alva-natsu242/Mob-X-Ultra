@@ -5,20 +5,21 @@
 
 :root {
   --white: #ffffff;
-  --bg: #ffffff;
-  --bg-mid: #fbfcff;
-  --bg-deep: #f3f6fd;
-  --paper: #eef2fb;
-  --paper-2: #e4ebf8;
-  --ink: #0a1740;
-  --ink-soft: #34456e;
-  --muted: #62729a;
+  /* Fond gris clair (blanc + un peu de noir) : les cartes restent blanches. */
+  --bg: #e3e6ed;
+  --bg-mid: #dbdfe8;
+  --bg-deep: #d0d5e1;
+  --paper: #eef0f5;
+  --paper-2: #e2e5ed;
+  --ink: #0a1024;
+  --ink-soft: #2f3a56;
+  --muted: #56617d;
   --blue: #1240d6;
   --blue-deep: #0c2fb0;
   --sky: #4d97ff;
-  --sky-soft: #e6efff;
-  --line: #dbe5fb;
-  --line-strong: #bfd0f5;
+  --sky-soft: #e2eafb;
+  --line: #c9d0df;
+  --line-strong: #a9b4cc;
   --green: #0f8f55;
   --green-soft: #e3f9ec;
   --amber: #b45309;
@@ -29,8 +30,8 @@
   --font-title: 'Sora', 'Instrument Sans', system-ui, sans-serif;
   --font-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
-  --shadow-card: 0 30px 60px -32px rgba(18, 64, 214, 0.45), 0 2px 6px rgba(10, 23, 64, 0.05);
-  --shadow-pop: 0 14px 28px -12px rgba(18, 64, 214, 0.4);
+  --shadow-card: 0 30px 60px -32px rgba(8, 13, 30, 0.5), 0 2px 6px rgba(8, 13, 30, 0.09);
+  --shadow-pop: 0 14px 28px -12px rgba(8, 13, 30, 0.38);
 }
 
 *,
@@ -56,15 +57,16 @@ body {
   color: var(--ink);
   background-color: var(--bg);
   background-image:
-    radial-gradient(64rem 34rem at 88% -12%, rgba(77, 151, 255, 0.1), transparent 62%),
-    radial-gradient(52rem 32rem at -12% 20%, rgba(18, 64, 214, 0.07), transparent 62%),
-    radial-gradient(46rem 30rem at 50% 112%, rgba(47, 123, 255, 0.06), transparent 64%);
+    radial-gradient(64rem 34rem at 88% -12%, rgba(77, 151, 255, 0.12), transparent 62%),
+    radial-gradient(52rem 32rem at -12% 20%, rgba(18, 64, 214, 0.08), transparent 62%),
+    radial-gradient(74rem 44rem at 50% 114%, rgba(8, 13, 30, 0.22), transparent 66%),
+    radial-gradient(44rem 30rem at 0% 100%, rgba(8, 13, 30, 0.12), transparent 62%);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* Fond blanc : lignes noires fines, légères et floutées, fixes derrière le
+/* Fond gris clair : lignes noires fines et floutées, fixes derrière le
    contenu (elles ne captent aucun clic). */
 body::before {
   content: '';
@@ -83,8 +85,8 @@ body::before {
       rgba(8, 13, 30, 0.2) 246px 246.6px,
       transparent 246.6px 330px
     );
-  filter: blur(5px);
-  opacity: 0.26;
+  filter: blur(6px);
+  opacity: 0.4;
 }
 
 ::selection {
@@ -138,10 +140,10 @@ svg {
   justify-content: space-between;
   gap: 14px;
   padding: 14px 0;
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(226, 229, 236, 0.86);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(191, 208, 245, 0.7);
+  border-bottom: 1px solid rgba(10, 16, 36, 0.14);
 }
 
 .topbar-left {
@@ -1385,7 +1387,7 @@ h1 .hl {
   overflow: hidden;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: linear-gradient(90deg, #eef4ff, #ffffff 45%, #eef4ff);
+  background: linear-gradient(90deg, #cbd1de, #eceef3 45%, #cbd1de);
   padding: 9px 0;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
@@ -1484,7 +1486,7 @@ dialog.sheet[open] {
 }
 
 dialog.sheet::backdrop {
-  background: rgba(8, 22, 64, 0.46);
+  background: rgba(6, 10, 24, 0.56);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
@@ -1496,7 +1498,7 @@ dialog.sheet::backdrop {
   gap: 12px;
   padding: 16px 18px 14px 22px;
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, #f4f8ff, #ffffff);
+  background: linear-gradient(180deg, #eceef3, #ffffff);
 }
 
 .sheet-head h2 {

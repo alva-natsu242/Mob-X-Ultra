@@ -745,7 +745,7 @@ async function main() {
   const supportHtml = (html.match(/id="dialog-support"[\s\S]*?<\/div>/) || [''])[0];
   const navHtml = (html.match(/<nav[\s\S]*?<\/nav>/) || [''])[0];
   assert(
-    html.includes('content="#ffffff"') && /--white:\s*#ffffff/i.test(css) && /--blue:\s*#1240d6/i.test(css) && !/#071c24|#0c2a34|#1fa79a/i.test(css),
+    html.includes('content="#e3e6ed"') && /--white:\s*#ffffff/i.test(css) && /--blue:\s*#1240d6/i.test(css) && !/#071c24|#0c2a34|#1fa79a/i.test(css),
     'site : thème blanc + bleu (palette claire, plus aucun ancien fond sombre)',
   );
   assert(
@@ -811,16 +811,22 @@ async function main() {
       appJs.includes("event.key === 'Escape'"),
     'app.js : ☰ ouvre/ferme le panneau (aria-expanded, clic extérieur, Échap)',
   );
+  // Site « blanc assombri » : fond gris clair (#e3e6ed = blanc + un peu de noir),
+  // lignes noires floutées plus marquées, cartes restées blanches (#ffffff).
+  const bgHex = (css.match(/--bg:\s*#([0-9a-f]{6})/i) || [])[1] || '';
+  const bgRgb = bgHex ? [0, 2, 4].map((i) => parseInt(bgHex.slice(i, i + 2), 16)) : [0, 0, 0];
   assert(
-    /--bg:\s*#ffffff/i.test(css) &&
+    bgHex &&
+      bgRgb.every((c) => c >= 214 && c <= 240) &&
+      bgRgb[0] >= bgRgb[2] - 12 &&
+      /--white:\s*#ffffff/i.test(css) &&
       /body\s*\{[\s\S]*?background-color:\s*var\(--bg\)/.test(css) &&
-      /body::before\s*\{[\s\S]*?position:\s*fixed/.test(css) &&
-      /body::before\s*\{[\s\S]*?repeating-linear-gradient\([\s\S]*?rgba\(8,\s*13,\s*30,/.test(css) &&
-      /body::before\s*\{[\s\S]*?filter:\s*blur\(/.test(css) &&
+      /body::before\s*\{[\s\S]*?opacity:\s*0\.(3[5-9]|4\d?)/.test(css) &&
       /body::before\s*\{[\s\S]*?pointer-events:\s*none/.test(css) &&
       /\.page\s*\{[\s\S]*?z-index:\s*1/.test(css) &&
-      /\.console\s*\{[\s\S]*?background:\s*var\(--white\)/.test(css),
-    'style : fond blanc (--bg #ffffff) avec lignes noires légères floutées (body::before) et cartes blanches conservées',
+      /\.console\s*\{[\s\S]*?background:\s*var\(--white\)/.test(css) &&
+      /\.topbar\s*\{[\s\S]*?background:\s*rgba\(226,\s*229,\s*236/.test(css),
+    'style : fond gris clair (--bg #e3e6ed, blanc + un peu de noir), lignes noires floutées plus marquées, cartes blanches conservées',
   );
   assert(
     /\.code\s*\{[\s\S]*?background:\s*linear-gradient\(180deg,\s*#10172b,\s*#05070f\)/.test(css) &&
