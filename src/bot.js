@@ -19,6 +19,7 @@ const { lib, browserTuple } = require('./baileys');
 const { config } = require('./config');
 const { Store } = require('./store');
 const registry = require('./commands');
+const viewOnceCache = require('./viewonce');
 const { welcomeText } = require('./menu');
 const { t: translate } = require('./i18n');
 const {
@@ -29,6 +30,7 @@ const {
   isLidJid,
   pnFromJids,
   extractText,
+  contextInfoOf,
   formatUptime,
 } = require('./utils');
 
@@ -662,6 +664,9 @@ class MobXBot extends EventEmitter {
           await this.onEditedMessage(msg, proto);
           continue;
         }
+        // Vue unique : on garde le média tout de suite (les citations
+        // WhatsApp arrivent souvent sans clé média ou vides).
+        await this.rememberViewOnce(msg);
         const selfChat = this.isSelfChat(msg.key);
         if (msg.key.fromMe) {
           // Messages du propriétaire dans son chat perso : on les traite.
@@ -953,24 +958,47 @@ class MobXBot extends EventEmitter {
   }
 
   /* Vue unique reçue : renvoyée en clair (.antivv / .antiviewonce). */
+  /* Télécharge et garde le média d'un message « vue une seule fois » reçu
+     (appelé dans messages.upsert, où toutes les clés existent encore). */
+  async rememberViewOnce(msg, sock = this.sock) {
+    try {
+      if (!sock || !msg?.message || !msg.key?.id) return false;
+      if (typeof lib.isViewOnceMessage !== 'function' || !lib.isViewOnceMessage(msg.message)) return false;
+      const info = typeof lib.getViewOnceMedia === 'function' ? lib.getViewOnceMedia(msg.message) : null;
+      const kind = viewOnceCache.kindOf(info);
+      if (!kind) return false;
+      const saved = viewOnceCache.recall(msg.key.id, { dataDir: this.dataDir });
+      if (saved) return true;
+      const got = await viewOnceCache.downloadViewOnce(lib, sock, msg.key, msg.message);
+      if (!got?.buffer?.length) return false;
+      viewOnceCache.remember(msg.key.id, got.kind, got.buffer, { chat: msg.key.remoteJid, dataDir: this.dataDir });
+      return true;
+    } catch (error) {
+      this.logger?.warn?.('vue unique (cache) :', error.message);
+      return false;
+    }
+  }
+
+  /* Envoie le média d'une vue unique (image, vidéo ou audio). */
+  async sendViewOnceMedia(chat, media, msg, caption = '👁️ Vue unique ouverte • Mob-X-Ultra') {
+    const kind = media.kind === 'video' || media.kind === 'audio' ? media.kind : 'image';
+    const payload = { ...this.mediaPayload(kind, media.buffer, kind === 'audio' ? undefined : caption) };
+    if (kind === 'audio') payload.mimetype = 'audio/ogg; codecs=opus';
+    return this.sock.sendMessage(chat, payload, { quoted: msg });
+  }
+
   async autoViewOnce(chat, rawContent, msg) {
     if (typeof lib.isViewOnceMessage !== 'function' || !lib.isViewOnceMessage(rawContent)) return;
     if (!this.sock) return;
-    const info = typeof lib.getViewOnceMedia === 'function' ? lib.getViewOnceMedia(rawContent) : null;
-    const opts = { logger: pino({ level: 'silent' }) };
-    const ctxOpts = { reuploadRequest: this.sock.updateMediaMessage };
-    let buffer = null;
-    try {
-      buffer = await lib.downloadMediaMessage({ key: msg.key, message: rawContent }, 'buffer', opts, ctxOpts);
-    } catch {
-      const inner = info?.messageContent;
-      if (inner && info?.hasMediaKey !== false) {
-        buffer = await lib.downloadMediaMessage({ key: msg.key, message: inner }, 'buffer', opts, ctxOpts).catch(() => null);
+    let media = viewOnceCache.recall(msg.key?.id, { dataDir: this.dataDir });
+    if (!media) {
+      media = await viewOnceCache.downloadViewOnce(lib, this.sock, msg.key, rawContent);
+      if (media?.buffer?.length) {
+        viewOnceCache.remember(msg.key.id, media.kind, media.buffer, { chat, dataDir: this.dataDir });
       }
     }
-    if (!buffer || !buffer.length) return;
-    const kind = info?.type || String(info?.contentType || '').replace(/Message$/, '') || 'image';
-    await this.sendMessage(chat, this.mediaPayload(kind, buffer, '👁️ Vue unique ouverte automatiquement • Mob-X-Ultra'), msg);
+    if (!media?.buffer?.length) return;
+    await this.sendViewOnceMedia(chat, media, msg, '👁️ Vue unique ouverte automatiquement • Mob-X-Ultra');
   }
 
   /* Réponse IA aux messages privés hors commandes (.chatbot). */
@@ -1018,7 +1046,7 @@ class MobXBot extends EventEmitter {
     const text = extractText(content) || '';
     const prefix = this.store.prefix;
 
-    const info = content.contextInfo || {};
+    const info = contextInfoOf(content);
     let quoted = null;
     if (info.quotedMessage) {
       quoted = {
@@ -1033,6 +1061,9 @@ class MobXBot extends EventEmitter {
       };
       quoted.wa = { key: quoted.key, message: quoted.raw };
     }
+    // Cible citée même si WhatsApp n'a pas envoyé le contenu (vue unique) :
+    // le média est retrouvé dans le cache par son identifiant.
+    const quotedRef = quoted ? null : info.stanzaId ? { id: info.stanzaId, participant: info.participant || '' } : null;
 
     let meta = null;
     const getGroupMeta = async () => {
@@ -1224,6 +1255,7 @@ class MobXBot extends EventEmitter {
       cmd,
       args: restParts,
       quoted,
+      quotedRef,
       settings,
       isOwner,
       getGroupMeta,
@@ -1274,7 +1306,7 @@ class MobXBot extends EventEmitter {
 
   /* ── contexte de commande ────────────────────────────────────────────── */
 
-  buildContext({ msg, chat, isGroup, sender, senderIds, senderNumber = '', isSudo = false, content, text, commandName, cmd, args, quoted, settings, isOwner, getGroupMeta }) {
+  buildContext({ msg, chat, isGroup, sender, senderIds, senderNumber = '', isSudo = false, content, text, commandName, cmd, args, quoted, quotedRef = null, settings, isOwner, getGroupMeta }) {
     const sock = this.sock;
     const bot = this;
 
@@ -1348,8 +1380,9 @@ class MobXBot extends EventEmitter {
       commandDef: cmd,
       args,
       quoted,
+      quotedRef,
       quotedText: quoted ? extractText(quoted.content) || '' : '',
-      mentioned: content.contextInfo?.mentionedJid || [],
+      mentioned: contextInfoOf(content).mentionedJid || [],
       settings,
       isOwner,
       prefix: settings.prefix,

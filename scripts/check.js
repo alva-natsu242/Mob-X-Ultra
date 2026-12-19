@@ -650,6 +650,103 @@ async function main() {
       'liste publique : menu, ping, uptime… seulement (commandes Group inchangées)',
     );
 
+    // Vue unique : le média reçu est gardé ; .vv répondi à la photo réussit
+    // même quand la citation WhatsApp arrive vide (seul le stanzaId) ou que
+    // la citation perd sa clé média.
+    const { lib: waLib } = require('../src/baileys');
+    const realDownload = waLib.downloadMediaMessage;
+    const realIsVO = waLib.isViewOnceMessage;
+    const viewOnceRaw = { viewOnceMessageV2: { message: { imageMessage: { viewOnce: true, mediaKey: 'k', mimetype: 'image/jpeg', url: 'x' } } } };
+    waLib.downloadMediaMessage = async () => Buffer.from('PHOTO-VUE-UNIQUE');
+    waLib.isViewOnceMessage = (c) => Boolean(c && (c.viewOnceMessageV2 || c.viewOnceMessage || c.imageMessage?.viewOnce));
+    const viewOnceMessage = (id) => ({
+      key: { remoteJid: '242061112233@s.whatsapp.net', fromMe: false, id, participant: '242061112233@s.whatsapp.net' },
+      message: JSON.parse(JSON.stringify(viewOnceRaw)),
+    });
+    await bot.onMessagesUpsert({ type: 'notify', messages: [viewOnceMessage('VO-MSG-1')] });
+    sent.length = 0;
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5VVEMPTY' },
+        // citation vide : WhatsApp n'a envoyé que stanzaId (pas de quotedMessage)
+        message: { extendedTextMessage: { text: '.vv', contextInfo: { stanzaId: 'VO-MSG-1', participant: '242061112233@s.whatsapp.net' } } },
+      },
+      { selfChat: true },
+    );
+    assert(
+      sent.length === 1 && Buffer.isBuffer(sent[0].content.image) && sent[0].content.image.toString() === 'PHOTO-VUE-UNIQUE',
+      '.vv : citation vide (stanzaId seul) → photo retrouvée dans le cache',
+    );
+    sent.length = 0;
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5VVQUOTE' },
+        message: {
+          extendedTextMessage: {
+            text: '.vv',
+            contextInfo: { stanzaId: 'VO-AUTRE', participant: '242061112233@s.whatsapp.net', quotedMessage: JSON.parse(JSON.stringify(viewOnceRaw)) },
+          },
+        },
+      },
+      { selfChat: true },
+    );
+    assert(
+      sent.length === 1 && Buffer.isBuffer(sent[0].content.image) && sent[0].content.image.toString() === 'PHOTO-VUE-UNIQUE',
+      '.vv : citation avec média → photo envoyée en clair',
+    );
+    // Citation sans média exploitable : la demande de renvoi (updateMediaMessage) est tentée.
+    let reuploadAsked = 0;
+    bot.sock.updateMediaMessage = async () => {
+      reuploadAsked += 1;
+      return { key: { id: 'VO-RETRY' }, message: { imageMessage: { viewOnce: true, mediaKey: 'k', url: 'x' } } };
+    };
+    sent.length = 0;
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5VVRETRY' },
+        message: {
+          extendedTextMessage: {
+            text: '.vv',
+            contextInfo: {
+              stanzaId: 'VO-SANS-CLE',
+              participant: '242061112233@s.whatsapp.net',
+              quotedMessage: { imageMessage: { viewOnce: true, mimetype: 'image/jpeg' } },
+            },
+          },
+        },
+      },
+      { selfChat: true },
+    );
+    assert(
+      sent.length === 1 &&
+        Buffer.isBuffer(sent[0].content.image) &&
+        sent[0].content.image.toString() === 'PHOTO-VUE-UNIQUE',
+      '.vv : citation vue unique sans média → renvoi demandé puis photo (ou cache)',
+    );
+    waLib.downloadMediaMessage = realDownload;
+    waLib.isViewOnceMessage = realIsVO;
+    delete bot.sock.updateMediaMessage;
+
+    // La citation d'un message TEXTE est dans extendedTextMessage.contextInfo :
+    // .del doit retrouver le message cité et le supprimer.
+    sent.length = 0;
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5DEL1' },
+        message: {
+          extendedTextMessage: {
+            text: '.del',
+            contextInfo: { stanzaId: 'MSG-A-SUPPRIMER', participant: '242061112233@s.whatsapp.net', quotedMessage: { conversation: 'message à supprimer' } },
+          },
+        },
+      },
+      { selfChat: true },
+    );
+    assert(
+      sent.length >= 1 && sent[0].content.delete?.id === 'MSG-A-SUPPRIMER',
+      'citation texte lue dans extendedTextMessage.contextInfo (.del supprime le message cité)',
+    );
+
     sent.length = 0;
     await bot.onMessagesUpsert({
       type: 'notify',

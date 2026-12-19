@@ -196,6 +196,20 @@ function extractText(content) {
   return '';
 }
 
+/* contextInfo d'un message : WhatsApp le place DANS le contenu
+   (extendedTextMessage.contextInfo, imageMessage.contextInfo…), pas à la
+   racine. On accepte aussi la racine (anciens formats / messages interactifs). */
+function contextInfoOf(content) {
+  if (!content || typeof content !== 'object') return {};
+  if (content.contextInfo && typeof content.contextInfo === 'object') return content.contextInfo;
+  for (const node of Object.values(content)) {
+    if (node && typeof node === 'object' && node.contextInfo && typeof node.contextInfo === 'object') {
+      return node.contextInfo;
+    }
+  }
+  return {};
+}
+
 /* ── Cibles (@mentions, réponse, numéro) ─────────────────────────────────── */
 
 function uniqueNumbers(list) {
@@ -264,6 +278,7 @@ module.exports = {
   calc,
   buildVCard,
   extractText,
+  contextInfoOf,
   resolveTargets,
   uniqueNumbers,
   formatPhone,
