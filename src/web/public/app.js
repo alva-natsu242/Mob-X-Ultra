@@ -753,11 +753,13 @@
           showRegisterError(
             res.status === 409
               ? t('reg.taken')
-              : data && data.error
-                ? serverError(data.error)
-                : res.status >= 500 || res.status === 404
-                  ? t('err.server')
-                  : t('reg.failed'),
+              : res.status === 401
+                ? t('reg.failed')
+                : data && data.error
+                  ? serverError(data.error)
+                  : res.status >= 500 || res.status === 404
+                    ? t('err.server')
+                    : t('reg.failed'),
           );
           if (res.status === 409) {
             registerName.focus();
