@@ -4,7 +4,7 @@
    Les parties en cours sont gardées par chat dans store.getCfg('games').
    Une partie abandonnée depuis plus de 30 minutes est oubliée. */
 
-const { pick } = require('../data/fun');
+const { pick } = require('../texts/fun');
 
 const GAME_TTL = 30 * 60 * 1000;
 const HANGMAN_WORDS = [

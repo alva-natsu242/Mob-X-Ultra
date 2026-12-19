@@ -1,11 +1,11 @@
 'use strict';
 
 /* Mob-X-Ultra — 𝗔𝗱𝘃𝗲𝗿 : détente (blagues, animaux, memes, conseils, trivia).
-   Les banques locales (data/fun.js) répondent sans Internet ; les images
+   Les banques locales (texts/fun.js) répondent sans Internet ; les images
    viennent de services publics sans clé (cataas, dog.ceo, meme-api). */
 
 const { fetchJson, fetchBuffer } = require('../net');
-const fun = require('../data/fun');
+const fun = require('../texts/fun');
 
 const CAT_GIF = process.env.CAT_GIF_URL || 'https://cataas.com/cat?width=800';
 const DOG_API = 'https://dog.ceo/api/breeds/image/random';

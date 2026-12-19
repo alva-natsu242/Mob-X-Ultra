@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { calc } = require('../utils');
 const { fetchJson, fetchText, fetchBuffer } = require('../net');
 const { argText, cleanNumber } = require('./_helpers');
-const fun = require('../data/fun');
+const fun = require('../texts/fun');
 
 const WEATHER_CODES = {
   0: 'ciel dégagé ☀️', 1: 'plutôt dégagé 🌤️', 2: 'partiellement nuageux ⛅', 3: 'couvert ☁️',

@@ -64,6 +64,29 @@ async function main() {
   }
   if (!failures) ok(`${files.length} fichiers .js valides`);
 
+  /* 1b. Modules requis : chaque require('./…') doit exister (un fichier
+     ignoré par .gitignore ferait planter un déploiement neuf). ---------- */
+  section('Modules requis');
+  const missingRequires = [];
+  const requireRe = /require\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g;
+  for (const file of files) {
+    if (path.basename(file) === 'check.js') continue;
+    const src = fs.readFileSync(file, 'utf8');
+    for (const match of src.matchAll(requireRe)) {
+      const base = path.resolve(path.dirname(file), match[1]);
+      const exists = fs.existsSync(base) || fs.existsSync(`${base}.js`) || fs.existsSync(path.join(base, 'index.js')) || fs.existsSync(`${base}.json`);
+      if (!exists) missingRequires.push(`${path.relative(ROOT, file)} → ${match[1]}`);
+    }
+  }
+  assert(missingRequires.length === 0, 'tous les require() locaux pointent vers un fichier présent', missingRequires.join(' ; '));
+  let textsIgnored = false;
+  try {
+    textsIgnored = execFileSync('git', ['check-ignore', 'src/texts/fun.js'], { cwd: ROOT, stdio: 'pipe' }).toString().trim().length > 0;
+  } catch {
+    textsIgnored = false; // code 1 = non ignoré
+  }
+  assert(!textsIgnored, 'src/texts/fun.js n\'est pas ignoré par .gitignore (serait absent d\'un clone neuf)');
+
   /* 2. Registre --------------------------------------------------------- */
   section('Registre des commandes');
   const registry = require('../src/commands');

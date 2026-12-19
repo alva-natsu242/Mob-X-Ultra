@@ -1,9 +1,9 @@
 'use strict';
 
 /* Mob-X-Ultra — 𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁 : mots doux, compliments, citations d'amour et câlins.
-   Tout vient de banques locales (data/fun.js) : aucune connexion nécessaire. */
+   Tout vient de banques locales (texts/fun.js) : aucune connexion nécessaire. */
 
-const fun = require('../data/fun');
+const fun = require('../texts/fun');
 
 function mentionOf(ctx) {
   const first = ctx.mentioned?.[0];
