@@ -841,15 +841,90 @@ class MobXBot extends EventEmitter {
     }
   }
 
-  /* Arrivées et rétrogradations dans un groupe (.welcome, .antidemote). */
+  /* Texte d'une carte membre (welcome / goodbye) : en-tête, qui arrive ou
+     part, puis Group / Admin / Members / Description du groupe. */
+  memberCardText(kind, targets, meta) {
+    const title = String(meta?.subject || 'Groupe');
+    const participants = Array.isArray(meta?.participants) ? meta.participants : [];
+    const owner = participants.find((p) => p.admin === 'superadmin' || p.admin === 'admin') || null;
+    const adminJid = (owner && (owner.phoneNumber || owner.jid || owner.id)) || meta?.owner || '';
+    const adminTag = adminJid ? `@${jidUser(adminJid)}` : '—';
+    const desc = String(meta?.desc || '').trim().replace(/\s+/g, ' ').slice(0, 180) || 'Aucune description';
+    const who = targets.map((j) => `@${jidUser(j)}`).join(', ') || '—';
+    const head = kind === 'welcome' ? `👋 *WELCOME* ${who}` : `👋 *GOODBYE* ${who}`;
+    const tail = kind === 'welcome' ? 'Bienvenue dans le groupe ! 🎉' : 'A quitté le groupe. À bientôt ! 👋';
+    return [
+      '╭────────────────╮',
+      '✦  M O B - X - U L T R A  ✦',
+      '╰────────────────╯',
+      '',
+      head,
+      tail,
+      '',
+      `▸ *Group* : ${title}`,
+      `▸ *Admin* : ${adminTag}`,
+      `▸ *Members* : ${participants.length}`,
+      `▸ *Description* : ${desc}`,
+    ].join('\n');
+  }
+
+  /* Carte membre en UN message : la photo du bot (assets/menu.jpg, toujours la
+     même), le texte welcome/goodbye et le bouton « 🌐 PAIR » (site Vercel) en
+     bas. Repli : photo + légende puis bouton PAIR ; dernier repli : texte. */
+  async sendMemberCard(chat, kind, targets, meta, sock = this.sock) {
+    if (!sock) return null;
+    const text = this.memberCardText(kind, targets, meta);
+    const mentions = [...new Set(targets.map((j) => String(j)).filter((j) => /^\d+@/.test(j)))];
+    const imagePath = path.join(config.assetsDir, 'menu.jpg');
+    const image = fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
+    const url = config.pairUrl;
+    const interactive = {
+      title: text,
+      footer: this.store.botName,
+      buttons: [
+        {
+          name: 'cta_url',
+          buttonParamsJson: JSON.stringify({ display_text: '🌐 PAIR', url, merchant_url: url }),
+        },
+      ],
+      contextInfo: { mentionedJid: mentions },
+    };
+    if (image) {
+      interactive.image = image;
+      interactive.mimetype = 'image/jpeg';
+    }
+    try {
+      const sent = await sock.sendMessage(chat, { interactiveMessage: interactive }, { quoted: undefined });
+      if (sent) return this.track(sent);
+    } catch (error) {
+      this.logger.warn('carte membre (bouton PAIR refusé, repli) :', error.message);
+    }
+    try {
+      if (image) {
+        const sent = await sock.sendMessage(chat, { image, mimetype: 'image/jpeg', caption: text, mentions });
+        if (sent) this.track(sent);
+        await this.sendPairButton({ sock, chat });
+        return sent;
+      }
+    } catch (error) {
+      this.logger.warn('carte membre (photo refusée, repli texte) :', error.message);
+    }
+    const sent = await sock.sendMessage(chat, { text, mentions });
+    return this.track(sent);
+  }
+
+  /* Arrivées, départs et rétrogradations dans un groupe. Welcome et goodbye
+     sont ACTIFS PAR DÉFAUT (.welcome off / .goodbye off pour les couper). */
   async onGroupParticipants(update, sock = this.sock) {
     if (!sock || !update?.id) return;
     const { id: chat, participants = [], action } = update;
     if (!Array.isArray(participants) || !participants.length) return;
+    if (action !== 'add' && action !== 'remove' && action !== 'demote') return;
     const cfg = this.store.groups.data[chat] || {};
-    const wantWelcome = action === 'add' && cfg.welcome;
+    const wantWelcome = action === 'add' && cfg.welcome !== false;
+    const wantGoodbye = action === 'remove' && cfg.goodbye !== false;
     const wantDemote = action === 'demote' && cfg.antidemote;
-    if (!wantWelcome && !wantDemote) return;
+    if (!wantWelcome && !wantGoodbye && !wantDemote) return;
     const meta = await sock.groupMetadata(chat).catch(() => null);
     // Le participant arrive parfois en LID : on retrouve son numéro dans le groupe.
     const resolve = (jid) => {
@@ -861,11 +936,14 @@ class MobXBot extends EventEmitter {
     };
     const targets = participants.map(resolve).filter(Boolean);
     if (wantWelcome) {
-      const text = [
-        `👋 *Bienvenue* ${targets.map((j) => `@${jidUser(j)}`).join(', ')} !`,
-        `Tu as rejoint *${meta?.subject || 'le groupe'}*. Présente-toi et respecte les règles. 🙂`,
-      ].join('\n');
-      await sock.sendMessage(chat, { text, mentions: targets }).catch(() => {});
+      await this.sendMemberCard(chat, 'welcome', targets, meta, sock).catch((error) =>
+        this.logger.warn('welcome :', error.message),
+      );
+    }
+    if (wantGoodbye) {
+      await this.sendMemberCard(chat, 'goodbye', targets, meta, sock).catch((error) =>
+        this.logger.warn('goodbye :', error.message),
+      );
     }
     if (wantDemote) {
       await sock.sendMessage(chat, {

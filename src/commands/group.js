@@ -7,19 +7,21 @@ const { argText, parseSwitch } = require('./_helpers');
 const { applyParticipantAction } = require('./_group');
 
 /* Interrupteur propre au groupe courant (stocké dans groups.json). */
-function groupToggle({ name, aliases = [], desc, key, label }) {
+function groupToggle({ name, aliases = [], desc, key, label, defaultOn = false, emoji = '⚙️' }) {
+  const state = (cfg) => (cfg[key] === undefined ? defaultOn : Boolean(cfg[key]));
   return {
     name,
+    emoji,
     aliases,
     category: 'group',
     groupOnly: true,
-    desc: `${desc} (on/off)`,
+    desc: `${desc} (on/off${defaultOn ? ' — activé par défaut' : ''})`,
     usage: `${name} on|off`,
     run: async (ctx) => {
       const wanted = parseSwitch(ctx.args[0]);
       const cfg = ctx.bot.store.group(ctx.chat);
       if (wanted === null) {
-        return ctx.reply(`⚙️ *${label}* : ${cfg[key] ? 'activé ✅' : 'désactivé ❌'}\nUsage : ${ctx.prefix}${name} on|off`);
+        return ctx.reply(`⚙️ *${label}* : ${state(cfg) ? 'activé ✅' : 'désactivé ❌'}\nUsage : ${ctx.prefix}${name} on|off`);
       }
       ctx.bot.store.setGroup(ctx.chat, { [key]: wanted });
       return ctx.reply(`✅ *${label}* ${wanted ? 'activé' : 'désactivé'} dans ce groupe.`);
@@ -49,6 +51,28 @@ async function mentionList(ctx, members, text) {
 }
 
 module.exports = [
+  {
+    name: 'del',
+    emoji: '🗑️',
+    aliases: ['delsms'],
+    category: 'group',
+    adminOnly: true,
+    botAdminOnly: true,
+    desc: 'Supprime le message auquel tu réponds (et la commande)',
+    usage: 'del (en réponse à un message)',
+    run: async (ctx) => {
+      if (!ctx.quoted || !ctx.quoted.key) {
+        return ctx.reply(`🗑️ Réponds au message à supprimer avec *${ctx.prefix}del*.`);
+      }
+      try {
+        await ctx.sock.sendMessage(ctx.chat, { delete: ctx.quoted.key });
+      } catch (error) {
+        return ctx.reply(`❌ Suppression impossible : ${String(error.message || error).slice(0, 120)}`);
+      }
+      // La commande elle-même est retirée (sans bloquer si ce n'est pas permis).
+      await ctx.sock.sendMessage(ctx.chat, { delete: ctx.msg.key }).catch(() => {});
+    },
+  },
   adminAction('add', 'add', 'add', 'Ajoute un numéro dans le groupe', ['ajouter', 'groupadd']),
   adminAction('kick', 'remove', 'kick', 'Expulse un membre (mention, réponse ou numéro)', ['remove', 'expulser']),
   adminAction('promote', 'promote', 'promote', 'Promeut un membre administrateur', ['admin']),
@@ -59,7 +83,8 @@ module.exports = [
   groupToggle({ name: 'antidemote', desc: 'Prévient quand un admin est rétrogradé', key: 'antidemote', label: 'Anti-demote' }),
   groupToggle({ name: 'antispam', desc: 'Signale les messages trop rapides (5 messages en 5 s)', key: 'antispam', label: 'Anti-spam' }),
   groupToggle({ name: 'antitag', desc: 'Prévient quand un non-admin mentionne tout le monde', key: 'antitag', label: 'Anti-tag' }),
-  groupToggle({ name: 'welcome', desc: 'Message de bienvenue aux nouveaux membres (automatique)', key: 'welcome', label: 'Welcome' }),
+  groupToggle({ name: 'welcome', emoji: '👋', desc: 'Carte de bienvenue (photo du bot + bouton PAIR) aux nouveaux membres', key: 'welcome', label: 'Welcome', defaultOn: true }),
+  groupToggle({ name: 'goodbye', emoji: '👋', aliases: ['welcomegoodbye'], desc: 'Carte d\'adieu (photo du bot + bouton PAIR) quand un membre quitte le groupe', key: 'goodbye', label: 'Goodbye', defaultOn: true }),
 
   {
     name: 'tagall',
@@ -360,11 +385,11 @@ module.exports = [
     groupOnly: true,
     adminOnly: true,
     botAdminOnly: true,
-    desc: 'Expulse tous les membres non-admins (confirmation « confirm » requise)',
+    desc: 'Expulse les membres non-admins un par un (confirmation « confirm » requise)',
     usage: 'kickall confirm',
     run: async (ctx) => {
       if ((ctx.args[0] || '').toLowerCase() !== 'confirm') {
-        return ctx.reply(`⚠️ Cette commande expulse tous les membres non-admins.\nPour confirmer : ${ctx.prefix}kickall confirm`);
+        return ctx.reply(`⚠️ Cette commande expulse tous les membres non-admins, un par un.\nPour confirmer : ${ctx.prefix}kickall confirm`);
       }
       const meta = await ctx.getGroupMeta();
       if (!meta) return ctx.reply('❌ Impossible de lire les membres du groupe.');
@@ -373,9 +398,17 @@ module.exports = [
         .filter((p) => !p.admin && jidUser(p.phoneNumber || p.jid || p.id) !== me)
         .map((p) => p.id);
       if (!targets.length) return ctx.reply('🧹 Aucun membre à expulser.');
-      const res = await ctx.sock.groupParticipantsUpdate(ctx.chat, targets, 'remove');
-      const done = (Array.isArray(res) ? res : []).filter((r) => String(r.status) === '200').length;
-      return ctx.reply(`🧹 ${done}/${targets.length} membre(s) expulsé(s).`);
+      let done = 0;
+      for (const jid of targets) {
+        try {
+          const res = await ctx.sock.groupParticipantsUpdate(ctx.chat, [jid], 'remove');
+          if ((Array.isArray(res) ? res : []).some((r) => String(r.status) === '200')) done += 1;
+        } catch {
+          /* membre déjà parti ou refusé : on continue avec les suivants */
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      return ctx.reply(`🧹 ${done}/${targets.length} membre(s) expulsé(s) un par un.`);
     },
   },
   {
@@ -385,11 +418,11 @@ module.exports = [
     groupOnly: true,
     adminOnly: true,
     botAdminOnly: true,
-    desc: 'Expulse tout le monde sauf le bot (confirmation « confirm » requise)',
+    desc: 'Expulse tous les membres (admins compris) sauf le bot, en une seule fois (confirmation « confirm » requise)',
     usage: 'kickall2 confirm',
     run: async (ctx) => {
       if ((ctx.args[0] || '').toLowerCase() !== 'confirm') {
-        return ctx.reply(`⚠️ Cette commande expulse tous les membres (admins compris) sauf le bot.\nPour confirmer : ${ctx.prefix}kickall2 confirm`);
+        return ctx.reply(`⚠️ Cette commande expulse tous les membres (admins compris) sauf le bot, en un seul coup.\nPour confirmer : ${ctx.prefix}kickall2 confirm`);
       }
       const meta = await ctx.getGroupMeta();
       if (!meta) return ctx.reply('❌ Impossible de lire les membres du groupe.');

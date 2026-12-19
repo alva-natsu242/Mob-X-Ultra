@@ -98,7 +98,7 @@ async function main() {
   assert(new Set(names).size === names.length, 'aucun nom en double');
   assert(registry.all.length === names.length, 'all = modules (menu compté une seule fois)');
   const counts = registry.counts();
-  const expected = { system: 25, privacy: 41, chat: 11, media: 24, group: 33, ai: 25, personal: 20, game: 6, fun: 10, compliment: 6 };
+  const expected = { system: 25, privacy: 41, chat: 11, media: 24, group: 35, ai: 25, personal: 20, game: 6, fun: 10, compliment: 6 };
   for (const [key, count] of Object.entries(expected)) {
     assert(counts[key] === count, `${key} : ${count} commandes (${counts[key]})`);
   }
@@ -123,7 +123,7 @@ async function main() {
     privacy: ['autoreact', 'mode', 'setprefix', 'mypp', 'block', 'addsudo', 'postch', 'schedulestatus'],
     chat: ['archive', 'chatpin', 'info', 'forward', 'edit', 'markread', 'read', 'unmutechat'],
     media: ['sticker', 'qrcode', 'save', 'vv', 'lyrics', 'tiktok', 'shorturl', 'save'],
-    group: ['add', 'join', 'listgc', 'kick', 'grouplink', 'welcome'],
+    group: ['add', 'join', 'listgc', 'kick', 'grouplink', 'welcome', 'goodbye', 'del', 'kickall', 'kickall2', 'approuveall'],
     ai: ['photo', 'ai', 'imagine', 'sora'],
     personal: ['calculate', 'genpass', 'base64', 'aza', 'url', 'usagetip', 'swgcmusic', 'lastseen', 'weather', 'translate', 'idch', 'onwa'],
   };
@@ -1366,7 +1366,15 @@ async function main() {
     adminIds: ['90001'],
     usersFile: '',
   });
-  const sentTo = (chatId) => tgCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === chatId).map((c) => c.payload.text);
+  const sentTo = (chatId) =>
+    tgCalls
+      .filter(
+        (c) =>
+          (c.method === 'sendMessage' && c.payload.chat_id === chatId && String(c.payload.text)) ||
+          (c.method === 'editMessageText' && c.payload.chat_id === chatId && String(c.payload.text)) ||
+          (c.method === 'editMessageCaption' && c.payload.chat_id === chatId && String(c.payload.caption)),
+      )
+      .map((c) => String(c.payload.text || c.payload.caption));
   const photosTo = (chatId) => tgCalls.filter((c) => c.method === 'sendPhoto' && String(c.payload.chat_id) === String(chatId));
   const lastTo = (chatId) => sentTo(chatId).at(-1) || '';
   const tgFrom = (id, extra = {}) => ({ id, is_bot: false, first_name: 'Natsu', ...extra });
@@ -1415,12 +1423,56 @@ async function main() {
     await tgBot.handleUpdate(tgMsg(10, 10, '/start', 'private', { is_bot: true }));
     assert(photosTo(10).length === 1 && sentTo(10).length === 0 && paired.length === 0, 'Telegram : messages des bots ignorés');
 
+    // Un seul écran : cliquer PAIR remplace la carte d'accueil (édition de la
+    // légende de la photo), sans envoyer de nouveau message ; HOME revient.
+    await tgBot.handleUpdate(tgMsg(40, 40, '/start'));
+    const start40Idx = tgCalls.findIndex((c) => c.method === 'sendPhoto' && String(c.payload.chat_id) === '40');
+    const screen40 = { chat: { id: 40, type: 'private' }, message_id: start40Idx + 1, photo: [{ file_id: 'x' }] };
+    const count40 = tgCalls.length;
+    await tgBot.handleUpdate({ callback_query: { id: 'cb40', data: 'howto', from: tgFrom(40), message: screen40 } });
+    {
+      const edit = tgCalls
+        .slice(count40)
+        .find((c) => c.method === 'editMessageCaption' && c.payload.chat_id === 40 && c.payload.message_id === screen40.message_id);
+      const fresh = tgCalls.slice(count40).filter((c) => c.method === 'sendMessage' && c.payload.chat_id === 40);
+      assert(
+        Boolean(edit) && /LINK A WHATSAPP NUMBER/.test(edit.payload.caption) && fresh.length === 0 &&
+          (edit.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.callback_data === 'home'),
+        'Telegram : clic sur PAIR → l\'écran d\'accueil devient « LINK A WHATSAPP NUMBER » (même message édité, aucun nouvel envoi, bouton retour)',
+      );
+    }
+    await tgBot.handleUpdate({ callback_query: { id: 'cb41', data: 'home', from: tgFrom(40), message: screen40 } });
+    {
+      const edit = tgCalls
+        .slice(count40)
+        .filter((c) => c.method === 'editMessageCaption' && c.payload.chat_id === 40 && c.payload.message_id === screen40.message_id)
+        .at(-1);
+      assert(
+        Boolean(edit) && /MOB-X-ULTRA/.test(edit.payload.caption) && /inline_keyboard/.test(JSON.stringify(edit.payload.reply_markup || {})) &&
+          tgCalls.slice(count40).filter((c) => c.method === 'sendMessage' && c.payload.chat_id === 40).length === 0,
+        'Telegram : bouton HOME → l\'écran revient à l\'accueil avec ses 6 boutons (toujours le même message)',
+      );
+    }
+    await tgBot.handleUpdate({ callback_query: { id: 'cb42', data: 'buy', from: tgFrom(40), message: screen40 } });
+    {
+      const edit = tgCalls
+        .slice(count40)
+        .filter((c) => c.method === 'editMessageCaption' && c.payload.chat_id === 40 && c.payload.message_id === screen40.message_id)
+        .at(-1);
+      const buttons = (edit?.payload?.reply_markup?.inline_keyboard || []).flat().map((b) => b.callback_data || b.url);
+      assert(
+        /BUY FILE/.test(edit?.payload?.caption || '') && buttons.includes('home') &&
+          tgCalls.slice(count40).filter((c) => c.method === 'sendMessage' && c.payload.chat_id === 40).length === 0,
+        'Telegram : bouton BUY → l\'écran devient BUY FILE (même message), avec retour à l\'accueil',
+      );
+    }
+
     // D'autres utilisateurs lancent /start : ils recevront /broadcast.
     await tgBot.handleUpdate(tgMsg(20, 20, '/start'));
     await tgBot.handleUpdate(tgMsg(30, 30, '/start'));
     await tgBot.handleUpdate(tgMsg(50, 50, '/start', 'group'));
     assert(
-      tgBot.botUsers.join(',') === '10,20,30',
+      [...tgBot.botUsers].sort().join(',') === '10,20,30,40',
       'Telegram : /start en privé mémorise l\'utilisateur pour /broadcast (pas les groupes)',
     );
 
@@ -1475,7 +1527,12 @@ async function main() {
       'Telegram : code de jumelage envoyé une seule fois (ABCD-1234)',
     );
     {
-      const codeMsg = tgCalls.find((c) => c.method === 'sendMessage' && c.payload.chat_id === 10 && /PAIRING CODE/.test(String(c.payload.text)));
+      const codeMsg = tgCalls.find(
+        (c) =>
+          (c.method === 'sendMessage' && c.payload.chat_id === 10 && /PAIRING CODE/.test(String(c.payload.text))) ||
+          (c.method === 'editMessageCaption' && c.payload.chat_id === 10 && /PAIRING CODE/.test(String(c.payload.caption))) ||
+          (c.method === 'editMessageText' && c.payload.chat_id === 10 && /PAIRING CODE/.test(String(c.payload.text))),
+      );
       const rows = codeMsg?.payload?.reply_markup?.inline_keyboard || [];
       const copyBtn = rows.flat().find((b) => b && b.copy_text);
       const cancelBtn = rows.flat().find((b) => b && b.callback_data === 'cancel');
@@ -1554,15 +1611,15 @@ async function main() {
 
     await tgBot.handleUpdate(tgMsg(90001, 90001, '/broadcast'));
     assert(/Usage/.test(lastTo(90001)) && /\/start/.test(lastTo(90001)), 'Telegram : /broadcast sans texte → aide');
-    const beforeBroadcast = Object.fromEntries([10, 20, 30].map((id) => [id, sentTo(id).length]));
+    const beforeBroadcast = Object.fromEntries([10, 20, 30, 40].map((id) => [id, sentTo(id).length]));
     await tgBot.handleUpdate(tgMsg(90001, 90001, '/broadcast Maintenance à 22h'));
     const fresh = (id) => sentTo(id).slice(beforeBroadcast[id]);
     assert(
-      [10, 20, 30].every((id) => fresh(id).some((t) => /ANNOUNCEMENT/.test(t) && /Maintenance à 22h/.test(t))),
+      [10, 20, 30, 40].every((id) => fresh(id).some((t) => /ANNOUNCEMENT/.test(t) && /Maintenance à 22h/.test(t))),
       'Telegram : /broadcast envoie le message à tous ceux qui ont lancé /start',
     );
     assert(
-      /BROADCAST SENT/.test(lastTo(90001)) && /Delivered<\/b> · 3/.test(lastTo(90001)) && /Recipients<\/b> · 3/.test(lastTo(90001)),
+      /BROADCAST SENT/.test(lastTo(90001)) && /Delivered<\/b> · 4/.test(lastTo(90001)) && /Recipients<\/b> · 4/.test(lastTo(90001)),
       'Telegram : /broadcast confirme le nombre de destinataires',
     );
     assert(!adminCalls.some((c) => c[0] === 'broadcast'), 'Telegram : /broadcast n\'envoie plus sur WhatsApp');
@@ -1571,7 +1628,15 @@ async function main() {
     await tgBot.handleUpdate({ callback_query: { id: 'cb1', data: 'howto', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
     assert(tgCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'cb1') && /LINK A WHATSAPP NUMBER/.test(lastTo(10)), 'Telegram : bouton « Link a number » → étapes de jumelage');
     await tgBot.handleUpdate({ callback_query: { id: 'cb3', data: 'buy', from: { id: 10 }, message: { chat: { id: 10, type: 'private' }, message_id: 5 } } });
-    const buyMarkup = JSON.stringify(tgCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === 10).at(-1)?.payload.reply_markup || {});
+    const buyMarkup = JSON.stringify(
+      tgCalls
+        .filter(
+          (c) =>
+            ((c.method === 'sendMessage' || c.method === 'editMessageText') && c.payload.chat_id === 10) ||
+            (c.method === 'editMessageCaption' && c.payload.chat_id === 10),
+        )
+        .at(-1)?.payload.reply_markup || {},
+    );
     assert(
       /BUY FILE/.test(lastTo(10)) &&
         /@Natsu_or_Dentsu/.test(lastTo(10)) &&
@@ -1687,7 +1752,22 @@ async function main() {
       usersFile: '',
       accounts: tgAccounts,
     });
-    const lockTexts = (chatId) => lockCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === chatId).map((c) => c.payload.text);
+    const lockTexts = (chatId) =>
+      lockCalls
+        .filter(
+          (c) =>
+            c.method === 'sendMessage' && c.payload.chat_id === chatId && c.payload.text !== undefined,
+        )
+        .map((c) => c.payload.text)
+        .concat(
+          lockCalls
+            .filter(
+              (c) =>
+                (c.method === 'editMessageText' && c.payload.chat_id === chatId && String(c.payload.text)) ||
+                (c.method === 'editMessageCaption' && c.payload.chat_id === chatId && String(c.payload.caption)),
+            )
+            .map((c) => String(c.payload.text || c.payload.caption)),
+        );
     const lockLast = (chatId) => lockTexts(chatId).at(-1) || '';
     const lockMsg = (chatId, text) => ({ message: { chat: { id: chatId, type: 'private' }, from: tgFrom(chatId), text } });
     const siteHost = config.pairUrl.replace(/^https?:\/\//, '');
