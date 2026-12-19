@@ -32,6 +32,9 @@
   const btnNewPair = $('btn-new-pair');
 
   const toastEl = $('toast');
+  const homeBtn = $('btn-home');
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scrollBehavior = reduceMotion ? 'auto' : 'smooth';
 
   const STATE_LABELS = {
     idle: 'Hors ligne',
@@ -139,7 +142,34 @@
       errBanner.hidden = true;
     }
     if (next !== 'form') showFormError('');
+
+    // Le code (ou la préparation) s'affiche : on remonte en haut de la page
+    // pour que le bouton Accueil et la console soient visibles.
+    if ((next === 'code' || next === 'pending') && prev !== next) {
+      window.scrollTo({ top: 0, behavior: scrollBehavior });
+    }
   }
+
+  /* Retour à l'accueil : sur une autre vue, on revient au formulaire (la
+     tentative en cours est abandonnée côté navigateur) ; sur l'accueil, on
+     remonte simplement en haut de la page. */
+  function goHome() {
+    savedError = '';
+    errBanner.hidden = true;
+    showFormError('');
+    if (currentView !== 'form') {
+      linked = false;
+      storageSet(sessionStorage, 'mx-linked', '');
+      setAttempt('');
+      lastCode = null;
+      render({ attempt: null });
+      schedule(2500);
+    }
+    window.scrollTo({ top: 0, behavior: scrollBehavior });
+    if (currentView === 'form') numberInput.focus({ preventScroll: true });
+  }
+
+  homeBtn.addEventListener('click', goHome);
 
   function updateCode(code) {
     const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);

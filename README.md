@@ -1,8 +1,9 @@
 # Mob-X-Ultra
 
-Bot WhatsApp à **30 commandes** réparties en **4 menus** (OWNER, GROUP, TOOL, BUG), avec un
-site de jumelage par code à 8 caractères, jusqu'à **100 numéros liés** sur le même serveur, et
-une image de menu envoyée directement dans WhatsApp.
+Bot WhatsApp **Mob-X-Ultra v2.0** : **un seul menu** (`.menu`) qui liste **204 commandes** en
+9 blocs (Système, Privacy, Media, Group, AI, Personal, Game, Adver, Compliment), une photo de
+menu puis le bouton **🌐 PAIR** vers le site de jumelage Vercel, avec jusqu'à **100 numéros liés**
+sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 
 **Dev : Alva Dev 🇨🇬** · Congo • Brazzaville
 
@@ -32,7 +33,7 @@ une image de menu envoyée directement dans WhatsApp.
 - **Journaux** accessibles avec `.logs`, diagnostic avec `.debug`, `.sysinfo`, `.ping`.
 - Données rangées dans `data/` (réglages, groupes, propriétaires, rapports, session WhatsApp).
 
-## Les 30 commandes
+## Les commandes (v2.0 — 204 commandes, un seul menu)
 
 ### 📜 Menu général
 

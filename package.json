@@ -1,6 +1,6 @@
 {
   "name": "mob-x-ultra",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Mob-X-Ultra — bot WhatsApp multi-commandes par Alva Dev (Congo)",
   "main": "index.js",

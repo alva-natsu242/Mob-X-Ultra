@@ -70,45 +70,54 @@ async function main() {
   const { config } = require('../src/config');
   const utils = require('../src/utils');
 
-  const expected = { owner: 6, group: 8, tool: 9, bug: 6 };
-  // 6 + 8 + 9 + 6 = 29 commandes de catégorie, + `menu` = 30 au total.
   const names = registry.list().map((cmd) => cmd.name);
-  assert(names.length === 29, `29 commandes de catégorie enregistrées (${names.length})`);
+  assert(names.length >= 150, `registre complet chargé (${names.length} commandes)`);
   assert(new Set(names).size === names.length, 'aucun nom en double');
+  assert(registry.all.length === names.length, 'all = modules (menu compté une seule fois)');
   const counts = registry.counts();
+  const expected = { system: 20, privacy: 69, media: 24, group: 31, ai: 24, personal: 14, game: 6, fun: 10, compliment: 6 };
   for (const [key, count] of Object.entries(expected)) {
     assert(counts[key] === count, `${key} : ${count} commandes (${counts[key]})`);
   }
   for (const cmd of registry.list()) {
-    if (typeof cmd.run !== 'function' || !cmd.desc || !cmd.usage) {
+    if (typeof cmd.run !== 'function' || !cmd.desc || !cmd.usage || !cmd.category || !(cmd.category in registry.CATEGORIES)) {
       fail(`commande incomplète : ${cmd.name}`);
     }
   }
-  ok('chaque commande a un nom, une description, un usage et une fonction run');
-  assert(registry.all.length === 30, `29 commandes de catégorie + menu = 30 commandes (${registry.all.length})`);
-  for (const cat of ['ownermenu', 'groupmenu', 'toolmenu', 'bugmenu', 'menu', 'vv', 'bugreport', 'readmore']) {
-    assert(Boolean(registry.get(cat)), `commande accessible : ${cat}`);
+  ok('chaque commande a un nom, une description, un usage, une catégorie et une fonction run');
+  for (const name of ['menu', 'help', 'ping', 'pair', 'connect', 'autoreact', 'antidelete', 'vv', 'sticker', 'kick', 'tagall', 'ai', 'imagine', 'weather', 'coin', 'guess', 'blague', 'meme', 'compliment', 'hug', 'bugreport']) {
+    assert(Boolean(registry.get(name)), `commande accessible : ${name}`);
   }
-  assert(registry.get('owner')?.name === 'ownermenu', 'alias owner → ownermenu');
-  assert(registry.get('s')?.name === 'sticker', 'alias s → sticker');
+  assert(registry.get('owner').name === 'owner', 'commande owner');
+  assert(registry.get('s').name === 'sticker', 'alias s → sticker');
+  assert(registry.get('tt').name === 'tiktok', 'alias tt → tiktok');
+  assert(registry.get('calc').name === 'calculate', 'alias calc → calculate');
+  assert(registry.get('self').name === 'mode', 'alias self → mode');
+  assert(registry.get('prefix').name === 'setprefix', 'alias prefix → setprefix');
 
   /* 3. Menus ------------------------------------------------------------ */
   section('Menus');
-  const fakeBot = { ownerLabel: () => `Alva Dev 🇨🇬 · +242060000000`, ownerNumbers: () => ['242060000000'] };
+  const fakeBot = { ownerName: () => 'natsu' };
   const ctx = {
     prefix: '.',
-    settings: { botName: 'Mob-X-Ultra', mode: 'public', prefix: '.' },
+    settings: { botName: 'MobXUltra', mode: 'public', prefix: '.' },
     bot: fakeBot,
   };
   const main = registry.getMainMenu(ctx);
-  assert(main.includes('Alva Dev'), 'le menu principal signe Alva Dev');
-  assert(main.includes('OWNER MENU') && main.includes('GROUP MENU') && main.includes('TOOL MENU') && main.includes('BUG MENU'), 'le menu liste les 4 catégories');
-  assert(main.includes('.ownermenu') && main.includes('.groupmenu') && main.includes('.toolmenu') && main.includes('.bugmenu'), 'le menu donne les 4 sous-menus');
-  for (const key of ['owner', 'group', 'tool', 'bug']) {
-    const sub = registry.getCategoryMenu(ctx, key);
-    assert(Boolean(sub && sub.includes('.') && sub.includes('Alva Dev')), `sous-menu ${key} généré`);
+  assert(main.startsWith('╭────────────────╮\n> ✦  M O B - X - U L T R A  ✦\n> .\n> ▸ User : '), 'en-tête du menu conforme au modèle');
+  assert(main.includes('> ▸ Owner : natsu') && main.includes('> ▸ Botnam : MobXUltra') && main.includes('> ▸ Runtime : ') && main.includes('> ▸ Version : 2.0'), 'lignes Owner / Botnam / Runtime / Version 2.0');
+  for (const title of ['𝗦𝘆𝘀𝘁𝗲𝗺', '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', '𝗠𝗲𝗱𝗶𝗮', '𝗚𝗿𝗼𝘂𝗽', 'AI', '𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹', '𝗚𝗮𝗺𝗲', '𝗔𝗱𝘃𝗲𝗿', '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁']) {
+    assert(main.includes(`╭──⫷⫸ ${title} ⫷⫸──╮`), `bloc ${title} présent`);
   }
-  assert(registry.getMainMenu(ctx).includes('Commandes: 30'), 'le menu principal annonce 30 commandes (menu inclus)');
+  assert(main.includes('│☇ .ping') && main.includes('│☇ .hug') && main.includes('│☇ .tiktok/tt'), 'les commandes sont listées sous la forme « │☇ .nom »');
+  let missing = [];
+  for (const cmd of registry.list()) {
+    if (!main.includes(`│☇ .${cmd.menuLabel || cmd.name}\n`) && !main.includes(`│☇ .${cmd.menuLabel || cmd.name}`)) missing.push(cmd.name);
+  }
+  assert(missing.length === 0, 'un seul menu contenant TOUTES les commandes', missing.join(', '));
+  assert(!/OWNER MENU|GROUP MENU|TOOL MENU|BUG MENU/.test(main), 'plus d\'anciens sous-menus');
+  assert(!/Alva Dev/.test(main), 'le menu ne mentionne pas le Dev');
+  assert(registry.getMainMenu(ctx).split('│☇ ').length - 1 === registry.all.length, 'chaque commande apparaît une seule fois');
 
   const { welcomeText } = require('../src/menu');
   const welcome = welcomeText({
@@ -129,7 +138,7 @@ async function main() {
     '▸ Owner    : Alva Dev 🇨🇬 · +242065141056',
     '▸ Préfixe  : .',
     '▸ Mode     : public',
-    '▸ Commandes: 30',
+    `▸ Commandes: ${registry.all.length}`,
     '━━━━━━━━━━━━━━━━━',
   ].join('\n');
   assert(welcome === expectedWelcome, 'message de bienvenue au format demandé');
@@ -316,10 +325,15 @@ async function main() {
       },
       { selfChat: true },
     );
-    const menuText = (sent[0]?.content.text || sent[0]?.content.caption) || '';
+    const allText = sent.map((m) => m.content.text || m.content.caption || '').join('\n');
+    const pairMsg = sent.find((m) => m.content.interactiveMessage);
     assert(
-      sent.length === 1 && /OWNER MENU/.test(menuText) && /Commandes: 30/.test(menuText),
-      '.menu depuis le chat perso renvoie le menu',
+      sent.length === 3 && /M O B - X - U L T R A/.test(allText) && /Version : 2\.0/.test(allText) && /│☇ \.menu/.test(allText),
+      '.menu depuis le chat perso : photo + menu texte complet',
+    );
+    assert(
+      Boolean(pairMsg) && pairMsg.content.interactiveMessage.buttons[0].name === 'cta_url' && pairMsg.content.interactiveMessage.buttons[0].buttonParamsJson.includes(config.pairUrl) && config.pairUrl === 'https://mob-x-ultra.vercel.app',
+      'bouton 🌐 PAIR en bas du menu (lien Vercel)',
     );
 
     sent.length = 0;
@@ -332,8 +346,8 @@ async function main() {
         },
       ],
     });
-    const personal = (sent[0]?.content.text || sent[0]?.content.caption) || '';
-    assert(sent.length === 1 && /OWNER MENU/.test(personal), 'onMessagesUpsert : message perso fromMe traité');
+    const personal = sent.map((m) => m.content.text || m.content.caption || '').join('\n');
+    assert(sent.length === 3 && /M O B - X - U L T R A/.test(personal), 'onMessagesUpsert : message perso fromMe traité');
 
     sent.length = 0;
     await bot.onMessagesUpsert({
@@ -344,9 +358,9 @@ async function main() {
         { key: { remoteJid: '242069999999@s.whatsapp.net', fromMe: false, id: 'AUTRE2' }, message: { conversation: '.menu' } },
       ],
     });
-    const otherReply = (sent[0]?.content.text || sent[0]?.content.caption) || '';
+    const otherReply = sent.map((m) => m.content.text || m.content.caption || '').join('\n');
     assert(
-      sent.length === 1 && sent[0].jid === '242069999999@s.whatsapp.net' && /OWNER MENU/.test(otherReply),
+      sent.length === 3 && sent.every((m) => m.jid === '242069999999@s.whatsapp.net') && /M O B - X - U L T R A/.test(otherReply),
       'onMessagesUpsert : réponses du bot et fromMe d\'autres chats ignorés, message reçu traité',
     );
 
@@ -360,7 +374,7 @@ async function main() {
             ownerLabel: bot.ownerLabel(),
             prefix: bot.store.prefix,
             mode: bot.store.mode,
-            total: 30,
+            total: registry.all.length,
           }) &&
         !sent[0].content.image,
       'sendWelcome : texte seul, sans image',
@@ -380,7 +394,7 @@ async function main() {
   const menuSrc = fs.readFileSync(path.join(ROOT, 'src/bot.js'), 'utf8');
   assert(
     /menu\.jpg/.test(menuSrc) && /image:\s*(?:imageBuffer|fs\.readFileSync\(imagePath\))/.test(menuSrc),
-    'sendMainMenu : envoie assets/menu.jpg avec la légende du menu',
+    'sendMainMenu : envoie assets/menu.jpg puis le menu et le bouton PAIR',
   );
 
   const html = fs.readFileSync(path.join(ROOT, 'src/web/public/index.html'), 'utf8');

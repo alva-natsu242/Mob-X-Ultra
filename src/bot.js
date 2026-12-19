@@ -28,7 +28,25 @@ const {
   isLidJid,
   pnFromJids,
   extractText,
+  formatUptime,
 } = require('./utils');
+
+const REACT_EMOJIS = ['😀', '😁', '😊', '🔥', '👏', '💯', '✨', '❤️', '👍', '😎', '🥳', '🙌'];
+const LINK_RE = /(https?:\/\/|www\.|chat\.whatsapp\.com\/|t\.me\/)/i;
+
+/* Découpe un texte long en morceaux (limite pratique d'un message WhatsApp). */
+function splitText(text, size = 3500) {
+  const out = [];
+  let rest = String(text || '');
+  while (rest.length > size) {
+    let cut = rest.lastIndexOf('\n', size);
+    if (cut < size * 0.6) cut = size;
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut + (rest[cut] === '\n' ? 1 : 0));
+  }
+  if (rest) out.push(rest);
+  return out;
+}
 
 const MEDIA_TYPES = {
   image: 'imageMessage',
@@ -74,6 +92,16 @@ class MobXBot extends EventEmitter {
     // Identifiants des messages envoyés par le bot (pour ne pas les traiter
     // comme des commandes quand WhatsApp les renvoie dans le chat perso).
     this.sentIds = new Set();
+    // Dernier message reçu par chat (pour .antidelete / .antideleteall).
+    this.received = new Map();
+    // Derniers messages supprimés récupérés par chat (.deleted / .recover).
+    this.recovered = new Map();
+    // Texte d'origine des messages indexé par « chat:id » (.antiedit).
+    this.edited = new Map();
+    // Horodatages des messages récents par « chat:numéro » (.antispam).
+    this.spam = new Map();
+    this.statusTimer = null;
+    this.statusDay = '';
 
     this.pair = { state: 'idle', number: null, code: null, error: null, updatedAt: Date.now() };
   }
@@ -109,6 +137,12 @@ class MobXBot extends EventEmitter {
 
   ownerNumbers() {
     return [...new Set([...config.envOwners, ...this.store.ownersList()])];
+  }
+
+  /* Nom affiché sur la ligne « ▸ Owner : » du menu (OWNER_NAME, sinon « natsu »). */
+  ownerName() {
+    if (config.ownerName) return config.ownerName;
+    return String(config.dev || '').trim().split(/\s+/)[0] || 'natsu';
   }
 
   ownerLabel() {
@@ -202,6 +236,18 @@ class MobXBot extends EventEmitter {
         if (this.sock !== sock) return;
         this.onMessagesUpsert(update).catch((error) => this.logger.error('messages.upsert :', error.message));
       });
+      sock.ev.on('messages.update', (updates) => {
+        if (this.sock !== sock) return;
+        this.onMessagesUpdate(updates, sock).catch((error) => this.logger.error('messages.update :', error.message));
+      });
+      sock.ev.on('call', (calls) => {
+        if (this.sock !== sock) return;
+        this.onCall(calls, sock).catch((error) => this.logger.error('call :', error.message));
+      });
+      sock.ev.on('group-participants.update', (update) => {
+        if (this.sock !== sock) return;
+        this.onGroupParticipants(update, sock).catch((error) => this.logger.error('group-participants.update :', error.message));
+      });
       if (state.creds?.registered) this.logger.info(`Session chargée (${state.creds.me?.id || 'appareil inconnu'}).`);
       else this.logger.info('Nouvelle session : poignée de main avec WhatsApp…');
       return sock;
@@ -246,6 +292,10 @@ class MobXBot extends EventEmitter {
     if (connection === 'close') {
       const wasConnected = this.connected;
       this.connected = false;
+      if (this.statusTimer) {
+        clearInterval(this.statusTimer);
+        this.statusTimer = null;
+      }
       if (this.sock === sock) this.sock = null;
       const error = lastDisconnect?.error;
       const status = error?.output?.statusCode || error?.data?.statusCode || 0;
@@ -510,7 +560,15 @@ class MobXBot extends EventEmitter {
     for (const msg of messages) {
       try {
         if (!msg?.message || !msg.key?.remoteJid) continue;
-        if (msg.key.remoteJid === 'status@broadcast') continue;
+        if (msg.key.remoteJid === 'status@broadcast') {
+          await this.onStatusMessage(msg);
+          continue;
+        }
+        const proto = msg.message.protocolMessage || msg.message.ephemeralMessage?.message?.protocolMessage;
+        if (proto && proto.type === lib.proto?.Message?.ProtocolMessage?.Type?.MESSAGE_EDIT) {
+          await this.onEditedMessage(msg, proto);
+          continue;
+        }
         const selfChat = this.isSelfChat(msg.key);
         if (msg.key.fromMe) {
           // Messages du propriétaire dans son chat perso : on les traite.
@@ -528,6 +586,237 @@ class MobXBot extends EventEmitter {
     }
   }
 
+  /* Mémorise le texte d'un message (pour .antiedit). */
+  rememberText(chat, id, text) {
+    if (!id || !text) return;
+    const key = `${chat}:${id}`;
+    this.edited.delete(key);
+    this.edited.set(key, String(text).slice(0, 2000));
+    if (this.edited.size > 600) this.edited.delete(this.edited.keys().next().value);
+  }
+
+  /* Mémorise le dernier message reçu d'un chat (pour .antidelete / .recover). */
+  rememberReceived(msg, content, senderNumber, text) {
+    if (msg.key.fromMe) return;
+    if (!this.store.getCfg('antidelete') && !this.store.getCfg('antideleteall')) return;
+    const info = classifyContent(content);
+    const chat = msg.key.remoteJid;
+    this.received.set(chat, {
+      id: msg.key.id,
+      chat,
+      text: (text || '').slice(0, 2000),
+      media: info ? info.kind : '',
+      raw: msg.message,
+      waKey: msg.key,
+      sender: senderNumber || '',
+      at: Date.now(),
+    });
+    if (this.received.size > 400) this.received.delete(this.received.keys().next().value);
+  }
+
+  /* Réaction emoji automatique aux messages privés (.autoreact). */
+  async maybeReact(chat, msg, isGroup) {
+    if (isGroup || msg.key.fromMe || !this.sock) return;
+    if (!this.store.getCfg('autoreact')) return;
+    const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
+    await this.sock.sendMessage(chat, { react: { text: emoji, key: msg.key } }).catch(() => {});
+  }
+
+  /* Aime les statuts des numéros de la liste (.autoslike + .addstatuts). */
+  async onStatusMessage(msg) {
+    if (!this.sock || msg.key.fromMe) return;
+    if (!this.store.getCfg('autoslike')) return;
+    const author = msg.key.participant || msg.key.remoteJidAlt || '';
+    const number = cleanNumber(
+      pnFromJids([author, msg.key.participantAlt, msg.key.participantPn]) || jidUser(author),
+    );
+    const list = (this.store.getCfg('statusList', []) || []).map(String);
+    if (!number || !list.includes(number)) return;
+    const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
+    await this.sock
+      .sendMessage('status@broadcast', { react: { text: emoji, key: msg.key } }, { statusJidList: [author] })
+      .catch((error) => this.logger.warn('autoslike :', error.message));
+  }
+
+  /* Message modifié (.antiedit). */
+  async onEditedMessage(msg, proto) {
+    const chat = msg.key.remoteJid;
+    const originalId = proto?.key?.id || '';
+    const edited = this.unwrap(proto?.editedMessage || {}) || {};
+    const newText = extractText(edited) || '';
+    const memoKey = `${chat}:${originalId}`;
+    const old = originalId ? this.edited.get(memoKey) : undefined;
+    if (newText && originalId) this.rememberText(chat, originalId, newText);
+    if (!this.store.getCfg('antiedit') || !newText || old === undefined || old === newText) return;
+    const author = proto?.key?.participant || msg.key.participant || '';
+    const text = [
+      `✏️ *Message modifié*${author ? ` par @${jidUser(author)}` : ''}`,
+      '',
+      `▸ Avant : ${old.slice(0, 600)}`,
+      `▸ Après : ${newText.slice(0, 600)}`,
+    ].join('\n');
+    await this.sock.sendMessage(chat, { text, mentions: author ? [author] : undefined }).catch(() => {});
+  }
+
+  /* Messages supprimés : WhatsApp envoie un messages.update avec message: null. */
+  async onMessagesUpdate(updates, sock = this.sock) {
+    if (!sock || !Array.isArray(updates)) return;
+    for (const item of updates) {
+      const key = item?.key || {};
+      const update = item?.update || {};
+      const chat = key.remoteJid;
+      if (!chat || update.message !== null || !update.key) continue;
+      const entry = this.received.get(chat);
+      if (!entry || entry.id !== key.id) continue;
+      this.recovered.set(chat, entry);
+      if (this.recovered.size > 400) this.recovered.delete(this.recovered.keys().next().value);
+      await this.onRevokeNotice(chat, entry, sock);
+    }
+  }
+
+  /* Construit le contenu WhatsApp d'un média (image, vidéo, audio, sticker, document). */
+  mediaPayload(kind, buffer, caption, mimetype = '') {
+    if (kind === 'video') return { video: buffer, caption };
+    if (kind === 'audio') return { audio: buffer, mimetype: mimetype || 'audio/ogg; codecs=opus' };
+    if (kind === 'sticker') return { sticker: buffer };
+    if (kind === 'document') return { document: buffer, caption };
+    return { image: buffer, caption };
+  }
+
+  async onRevokeNotice(chat, entry, sock) {
+    const mediaMode = Boolean(this.store.getCfg('antideleteall'));
+    if (!this.store.getCfg('antidelete') && !mediaMode) return;
+    const who = entry.sender ? `+${entry.sender}` : 'un membre';
+    try {
+      if (entry.text) {
+        await sock.sendMessage(chat, { text: `🗑️ *Message supprimé* de ${who}\n\n${entry.text.slice(0, 1500)}` });
+        return;
+      }
+      if (!entry.media) return;
+      if (!mediaMode) {
+        await sock.sendMessage(chat, {
+          text: `🗑️ *Message supprimé* de ${who} (${entry.media}) — active ${this.store.prefix}antideleteall pour récupérer les médias.`,
+        });
+        return;
+      }
+      const buffer = await lib.downloadMediaMessage(
+        { key: entry.waKey, message: entry.raw },
+        'buffer',
+        { logger: pino({ level: 'silent' }) },
+        { reuploadRequest: sock.updateMediaMessage },
+      );
+      if (!buffer || !buffer.length) return;
+      await sock.sendMessage(chat, this.mediaPayload(entry.media, buffer, `🗑️ *Message supprimé* de ${who} (média récupéré)`));
+    } catch (error) {
+      this.logger.warn('antidelete :', error.message);
+    }
+  }
+
+  /* .deleted / .recover : réaffiche le dernier message supprimé du chat. */
+  async recoverDeleted(ctx, { chat = ctx.chat, media = false } = {}) {
+    const entry = this.recovered.get(chat);
+    if (!entry) return ctx.reply('🗂️ Aucun message supprimé récupéré pour cette conversation.');
+    const who = entry.sender ? `+${entry.sender}` : 'un membre';
+    if (entry.text) return ctx.reply(`♻️ *Message supprimé récupéré* de ${who}\n\n${entry.text.slice(0, 2500)}`);
+    if (!entry.media) return ctx.reply('🗂️ Le dernier message supprimé ne contient ni texte ni média.');
+    if (!media) {
+      return ctx.reply(`🗂️ Dernier message supprimé : un média (${entry.media}) de ${who}. Utilise ${ctx.prefix}recover pour le récupérer.`);
+    }
+    try {
+      const buffer = await ctx.download({ key: entry.waKey, message: entry.raw });
+      return ctx.send(this.mediaPayload(entry.media, buffer, `♻️ *Média supprimé récupéré* de ${who}`));
+    } catch (error) {
+      return ctx.reply(`❌ Média expiré ou introuvable (${error.message}).`);
+    }
+  }
+
+  /* Appel entrant refusé automatiquement (.anticall). */
+  async onCall(calls, sock = this.sock) {
+    if (!sock || !this.store.getCfg('anticall')) return;
+    for (const call of calls || []) {
+      if (call.status !== 'offer') continue;
+      try {
+        await sock.rejectCall(call.id, call.from);
+        if (call.from) {
+          await sock
+            .sendMessage(call.from, { text: `📵 Les appels sont désactivés sur ${this.store.botName} (anti-appel). Écris-moi plutôt un message.` })
+            .catch(() => {});
+        }
+      } catch (error) {
+        this.logger.warn('anticall :', error.message);
+      }
+    }
+  }
+
+  /* Arrivées et rétrogradations dans un groupe (.welcome, .antidemote). */
+  async onGroupParticipants(update, sock = this.sock) {
+    if (!sock || !update?.id) return;
+    const { id: chat, participants = [], action } = update;
+    if (!Array.isArray(participants) || !participants.length) return;
+    const cfg = this.store.groups.data[chat] || {};
+    const wantWelcome = action === 'add' && cfg.welcome;
+    const wantDemote = action === 'demote' && cfg.antidemote;
+    if (!wantWelcome && !wantDemote) return;
+    const meta = await sock.groupMetadata(chat).catch(() => null);
+    // Le participant arrive parfois en LID : on retrouve son numéro dans le groupe.
+    const resolve = (jid) => {
+      const user = jidUser(jid);
+      const found = (meta?.participants || []).find((p) =>
+        [p.id, p.lid, p.phoneNumber, p.jid].filter(Boolean).map(jidUser).includes(user),
+      );
+      return found?.phoneNumber || found?.jid || found?.id || jid;
+    };
+    const targets = participants.map(resolve).filter(Boolean);
+    if (wantWelcome) {
+      const text = [
+        `👋 *Bienvenue* ${targets.map((j) => `@${jidUser(j)}`).join(', ')} !`,
+        `Tu as rejoint *${meta?.subject || 'le groupe'}*. Présente-toi et respecte les règles. 🙂`,
+      ].join('\n');
+      await sock.sendMessage(chat, { text, mentions: targets }).catch(() => {});
+    }
+    if (wantDemote) {
+      await sock.sendMessage(chat, {
+        text: `⚠️ Administrateur rétrogradé : ${targets.map((j) => `+${jidUser(j)}`).join(', ')}.`,
+      }).catch(() => {});
+    }
+  }
+
+  /* Vue unique reçue : renvoyée en clair (.antivv / .antiviewonce). */
+  async autoViewOnce(chat, rawContent, msg) {
+    if (typeof lib.isViewOnceMessage !== 'function' || !lib.isViewOnceMessage(rawContent)) return;
+    if (!this.sock) return;
+    const info = typeof lib.getViewOnceMedia === 'function' ? lib.getViewOnceMedia(rawContent) : null;
+    const opts = { logger: pino({ level: 'silent' }) };
+    const ctxOpts = { reuploadRequest: this.sock.updateMediaMessage };
+    let buffer = null;
+    try {
+      buffer = await lib.downloadMediaMessage({ key: msg.key, message: rawContent }, 'buffer', opts, ctxOpts);
+    } catch {
+      const inner = info?.messageContent;
+      if (inner && info?.hasMediaKey !== false) {
+        buffer = await lib.downloadMediaMessage({ key: msg.key, message: inner }, 'buffer', opts, ctxOpts).catch(() => null);
+      }
+    }
+    if (!buffer || !buffer.length) return;
+    const kind = info?.type || String(info?.contentType || '').replace(/Message$/, '') || 'image';
+    await this.sendMessage(chat, this.mediaPayload(kind, buffer, '👁️ Vue unique ouverte automatiquement • Mob-X-Ultra'), msg);
+  }
+
+  /* Réponse IA aux messages privés hors commandes (.chatbot). */
+  async chatbotReply(chat, text, msg) {
+    if (!text || text.length > 800) return;
+    try {
+      const { askAI } = require('./ai');
+      const answer = await askAI(text, {
+        system: `Tu es ${this.store.botName}, un assistant WhatsApp amical et utile. Réponds en français, en 4 lignes maximum, sans markdown.`,
+        timeout: 45000,
+      });
+      if (answer) await this.sendMessage(chat, { text: String(answer).slice(0, 1500) }, msg);
+    } catch (error) {
+      this.logger.warn('chatbot :', error.message);
+    }
+  }
+
   unwrap(content) {
     if (typeof lib.unwrapMessageContent === 'function') {
       return lib.unwrapMessageContent(content) || content;
@@ -542,7 +831,7 @@ class MobXBot extends EventEmitter {
       ? msg.key.participant || msg.key.participantAlt || msg.key.participantPn || ''
       : chat;
     // Un même compte arrive tantôt en numéro (@s.whatsapp.net), tantôt en LID
-    // (@lid) : on garde toutes ses formes pour reconnaître le propriétaire.
+    // (@lid) : on garde toutes ses formes pour reconnaître propriétaire et sudo.
     const senderIds = [
       msg.key.participant,
       msg.key.participantAlt,
@@ -581,41 +870,128 @@ class MobXBot extends EventEmitter {
       return meta;
     };
 
-    // Propriétaire : le numéro lié qui écrit (PN), ou tout message du chat
-    // perso du bot (le propriétaire teste en s'écrivant à lui-même).
+    // Numéro de l'expéditeur : sa forme PN (numéro) si connue, sinon son JID.
     const pnDigits = pnFromJids([msg.key.remoteJidAlt, msg.key.senderPn, sender, ...senderIds]);
-    const isOwner =
-      selfChat ||
-      (pnDigits
-        ? this.isOwnerNumber(pnDigits)
-        : senderIds.some((jid) => !isLidJid(jid) && this.isOwnerNumber(jidUser(jid))));
+    const phoneOf = (ids) => ids.filter((jid) => jid && !isLidJid(jid)).map(jidUser).filter(Boolean);
+    const senderNumber = cleanNumber(pnDigits || phoneOf(senderIds)[0] || jidUser(sender));
 
-    // ── Anti-lien (avant les commandes : un lien n'est pas une commande) ──
-    if (isGroup && text && !text.startsWith(prefix)) {
-      const groupCfg = this.store.groups.data[chat];
-      if (groupCfg?.antilink && /(https?:\/\/|www\.|chat\.whatsapp\.com\/|t\.me\/)/i.test(text)) {
-        const metaForLink = await getGroupMeta();
-        if (metaForLink) {
-          const senderIsAdmin = this.senderIsAdmin(metaForLink, senderIds);
-          const botIsAdmin = this.botIsAdmin(metaForLink);
-          if (!senderIsAdmin && botIsAdmin) {
+    if (text && msg.key.id) this.rememberText(chat, msg.key.id, text);
+    this.rememberReceived(msg, content, senderNumber, text);
+
+    // ── numéros bannis (.ban / .unban) : leurs messages sont ignorés ──
+    const banned = (this.store.getCfg('banned', []) || []).map(String);
+    if (banned.length) {
+      const ids = [senderNumber, ...phoneOf(senderIds), ...senderIds.map(jidUser)];
+      if (ids.some((n) => n && banned.includes(String(n)))) return;
+    }
+
+    // ── propriétaire et sudoers (.addsudo) ──
+    const isOwnerNumber =
+      (senderNumber && this.isOwnerNumber(senderNumber)) || phoneOf(senderIds).some((n) => this.isOwnerNumber(n));
+    const sudo = this.store.sudoList();
+    const isSudo = Boolean((senderNumber && sudo.includes(senderNumber)) || phoneOf(senderIds).some((n) => sudo.includes(n)));
+    const isOwner = selfChat || isOwnerNumber || isSudo;
+
+    const groupCfg = isGroup ? this.store.groups.data[chat] || {} : {};
+    const startsWithPrefix = text.startsWith(prefix);
+    let senderIsAdmin = null;
+    const checkSenderAdmin = async () => {
+      if (senderIsAdmin !== null) return senderIsAdmin;
+      const m = await getGroupMeta();
+      senderIsAdmin = Boolean(m && this.senderIsAdmin(m, senderIds));
+      return senderIsAdmin;
+    };
+
+    // ── protections de groupe (avant les commandes) ──
+    if (isGroup && text && !startsWithPrefix) {
+      // Anti-lien : supprime les liens des non-admins.
+      if (groupCfg.antilink && LINK_RE.test(text)) {
+        const m = await getGroupMeta();
+        if (m && !(await checkSenderAdmin()) && this.botIsAdmin(m)) {
+          await this.sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
+          await this.sock
+            .sendMessage(chat, { text: '🔗 Lien supprimé : l\'anti-lien est activé dans ce groupe.' }, { quoted: msg })
+            .catch(() => {});
+          return;
+        }
+      }
+      // Anti-bot : retire les commandes envoyées par un autre bot (compte sans numéro).
+      if (groupCfg.antibot && /^[.!\/#]\S/.test(text.trim())) {
+        const author = msg.key.participant || sender;
+        const numberless = isLidJid(author) || (!phoneOf([author]).length && Boolean(msg.key.participantLid));
+        if (numberless) {
+          const m = await getGroupMeta();
+          if (m && !(await checkSenderAdmin()) && this.botIsAdmin(m)) {
             await this.sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
-            await this.sock
-              .sendMessage(chat, { text: '🔗 Lien supprimé : l\'anti-lien est activé dans ce groupe.' }, { quoted: msg })
-              .catch(() => {});
+            return;
           }
         }
+      }
+      // Anti-tag : un non-admin ne peut pas mentionner tout le monde.
+      if (groupCfg.antitag && (info.mentionedJid || []).length >= 5) {
+        const m = await getGroupMeta();
+        if (m && !(await checkSenderAdmin())) {
+          await this.sock
+            .sendMessage(
+              chat,
+              { text: `⚠️ @${jidUser(sender)} : les mentions massives sont réservées aux administrateurs (anti-tag).`, mentions: [sender] },
+              { quoted: msg },
+            )
+            .catch(() => {});
+          if (this.botIsAdmin(m)) await this.sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
+          return;
+        }
+      }
+      // Anti-spam : 5 messages en moins de 5 s.
+      if (groupCfg.antispam) {
+        const now = Date.now();
+        const key = `${chat}:${senderNumber || jidUser(sender)}`;
+        const times = (this.spam.get(key) || []).filter((t) => now - t < 5000);
+        times.push(now);
+        this.spam.set(key, times);
+        if (this.spam.size > 500) this.spam.delete(this.spam.keys().next().value);
+        if (times.length >= 5) {
+          this.spam.set(key, []);
+          const m = await getGroupMeta();
+          if (m && !(await checkSenderAdmin()) && this.botIsAdmin(m)) {
+            await this.sock
+              .sendMessage(
+                chat,
+                { text: `⚠️ @${jidUser(sender)} doucement ! L'anti-spam est activé (5 messages en 5 s).`, mentions: [sender] },
+                { quoted: msg },
+              )
+              .catch(() => {});
+          }
+          return;
+        }
+      }
+    }
+
+    // ── vue unique reçue : ouverture automatique (.antivv / .antiviewonce) ──
+    if (!msg.key.fromMe && (this.store.getCfg('antiviewonce') || this.store.getCfg('antivv'))) {
+      await this.autoViewOnce(chat, rawContent, msg).catch((error) => this.logger.warn('antiviewonce :', error.message));
+    }
+
+    if (!startsWithPrefix) {
+      if (!isGroup && !msg.key.fromMe && text.trim() && !selfChat) {
+        if (this.store.getCfg('chatbot')) await this.chatbotReply(chat, text.trim(), msg);
+        else await this.maybeReact(chat, msg, isGroup);
       }
       return;
     }
 
-    if (!text.startsWith(prefix)) return;
     const body = text.slice(prefix.length).trim();
     if (!body) return;
     const [first, ...restParts] = body.split(/\s+/);
     const commandName = first.toLowerCase();
     const cmd = registry.get(commandName);
     if (!cmd) {
+      // Commande personnalisée (.addcmd / .setcmd) : simple texte de réponse.
+      const custom = this.store.customGet(commandName);
+      if (custom && custom.enabled !== false && custom.reply) {
+        await this.sendMessage(chat, { text: String(custom.reply) }, msg);
+        return;
+      }
       if (!isGroup) {
         await this.sendMessage(chat, { text: `❓ Commande inconnue : *${prefix}${commandName}*\nTape ${prefix}menu pour voir la liste.` }, msg);
       }
@@ -628,7 +1004,7 @@ class MobXBot extends EventEmitter {
       botName: this.store.botName,
     };
 
-    // Mode self : tout est réservé au propriétaire.
+    // Mode self : tout est réservé au propriétaire (et aux sudoers).
     if (settings.mode === 'self' && !isOwner) return;
 
     if (cmd.ownerOnly && !isOwner) {
@@ -662,6 +1038,8 @@ class MobXBot extends EventEmitter {
       isGroup,
       sender,
       senderIds,
+      senderNumber,
+      isSudo,
       content,
       text: body,
       commandName,
@@ -673,12 +1051,25 @@ class MobXBot extends EventEmitter {
       getGroupMeta,
     });
 
-    this.logger.info(`▶ ${prefix}${commandName} par +${cleanNumber(sender)} (${isGroup ? 'groupe' : 'privé'})`);
+    // Présence « en train d'écrire… / d'enregistrer… » (.autotyping, .autorecording).
+    const recording = Boolean(this.store.getCfg('autorecording')) && cmd.category === 'media';
+    const typing = Boolean(this.store.getCfg('autotyping')) || recording;
+
+    this.logger.info(`▶ ${prefix}${commandName} par +${senderNumber || cleanNumber(sender)} (${isGroup ? 'groupe' : 'privé'})`);
     try {
+      if (recording) await this.sock.sendPresenceUpdate('recording', chat).catch(() => {});
+      else if (typing) await this.sock.sendPresenceUpdate('composing', chat).catch(() => {});
       await cmd.run(ctx);
+      await this.maybeReact(chat, msg, isGroup);
     } catch (error) {
       this.logger.error(`Commande ${commandName} :`, error.message);
       await this.sendMessage(chat, { text: `💥 Erreur dans *${prefix}${commandName}* : ${error.message}` }, msg).catch(() => {});
+    } finally {
+      if (typing) {
+        setTimeout(() => {
+          if (this.sock) this.sock.sendPresenceUpdate('paused', chat).catch(() => {});
+        }, 1500);
+      }
     }
   }
 
@@ -705,7 +1096,7 @@ class MobXBot extends EventEmitter {
 
   /* ── contexte de commande ────────────────────────────────────────────── */
 
-  buildContext({ msg, chat, isGroup, sender, senderIds, content, text, commandName, cmd, args, quoted, settings, isOwner, getGroupMeta }) {
+  buildContext({ msg, chat, isGroup, sender, senderIds, senderNumber = '', isSudo = false, content, text, commandName, cmd, args, quoted, settings, isOwner, getGroupMeta }) {
     const sock = this.sock;
     const bot = this;
 
@@ -713,6 +1104,10 @@ class MobXBot extends EventEmitter {
       sock
         .sendMessage(chat, { text: String(message), ...options }, { quoted: msg })
         .then((sent) => bot.track(sent));
+
+    // Envoi d'un contenu WhatsApp complet (image, sticker, contact, vidéo…).
+    const send = (payload, options = {}) =>
+      sock.sendMessage(chat, payload, { quoted: msg, ...options }).then((sent) => bot.track(sent));
 
     const download = async (waMessage) => {
       const buffer = await lib.downloadMediaMessage(
@@ -748,12 +1143,15 @@ class MobXBot extends EventEmitter {
       isGroup,
       sender,
       senderIds,
+      senderNumber,
+      isSudo,
       content,
       text,
       command: commandName,
       commandDef: cmd,
       args,
       quoted,
+      quotedText: quoted ? extractText(quoted.content) || '' : '',
       mentioned: content.contextInfo?.mentionedJid || [],
       settings,
       isOwner,
@@ -764,6 +1162,7 @@ class MobXBot extends EventEmitter {
         sock
           .sendMessage(chat, { text: String(message), mentions }, { quoted: msg })
           .then((sent) => bot.track(sent)),
+      send,
       getGroupMeta,
       download,
       findMedia,
@@ -778,32 +1177,123 @@ class MobXBot extends EventEmitter {
 
   /* ── menus ───────────────────────────────────────────────────────────── */
 
-  mainMenuText(prefix = this.store.prefix) {
+  /* Libellé de l'auteur affiché sur « ▸ User : … » dans le menu. */
+  userLabelFor(ctx) {
+    const pushName = String(ctx?.msg?.pushName || '').trim();
+    if (pushName) return pushName;
+    return ctx?.senderNumber ? `+${ctx.senderNumber}` : '—';
+  }
+
+  mainMenuText(prefix = this.store.prefix, ctx = null) {
+    const tagged = ctx && this.store.getCfg('menutag') && ctx.mentioned?.length ? ctx.mentioned[0] : '';
+    const userLabel = tagged ? `@${jidUser(tagged)}` : ctx ? this.userLabelFor(ctx) : '—';
     const ctxLike = {
       prefix,
       settings: { botName: this.store.botName, mode: this.store.mode },
-      bot: { ownerLabel: () => this.ownerLabel() },
+      bot: { ownerName: () => this.ownerName() },
+      userLabel,
+      runtime: formatUptime(Math.max(0, Math.round((Date.now() - this.startedAt) / 1000))),
     };
-    return registry.getMainMenu(ctxLike);
+    return `${registry.getMainMenu(ctxLike)}\n\n( 🌐 PAIR ) : ${config.pairUrl}`;
   }
 
-  categoryMenu(ctx, key) {
-    return registry.getCategoryMenu(ctx, key);
-  }
-
-  async sendMainMenu(ctx) {
-    const caption = this.mainMenuText(ctx.prefix);
-    const imagePath = path.join(config.assetsDir, 'menu.jpg');
-    if (fs.existsSync(imagePath)) {
-      return ctx.sock
-        .sendMessage(
-          ctx.chat,
-          { image: fs.readFileSync(imagePath), caption, mimetype: 'image/jpeg' },
-          { quoted: ctx.msg },
-        )
-        .then((sent) => this.track(sent));
+  /* Message interactif avec le bouton « 🌐 PAIR » (lien du site de jumelage).
+     Si le bouton est refusé par WhatsApp, le lien est envoyé en texte. */
+  async sendPairButton(target) {
+    const sock = target.sock || this.sock;
+    const chat = target.chat;
+    const quoted = target.msg || null;
+    const url = config.pairUrl;
+    const interactive = {
+      interactiveMessage: {
+        title: `🌐 *PAIR*\nJumelle ton numéro sur le site ${this.store.botName}.`,
+        footer: `${this.store.botName} • ${url}`,
+        buttons: [
+          {
+            name: 'cta_url',
+            buttonParamsJson: JSON.stringify({ display_text: '🌐 PAIR', url, merchant_url: url }),
+          },
+        ],
+      },
+    };
+    const remember = (sent) => (this.track ? this.track(sent) : sent);
+    try {
+      const sent = await sock.sendMessage(chat, interactive, quoted ? { quoted } : undefined);
+      if (sent) return remember(sent);
+    } catch (error) {
+      this.logger?.warn?.('Bouton PAIR refusé, envoi du lien en texte :', error.message);
     }
-    return ctx.reply(caption);
+    const fallback = `🌐 *PAIR*\nJumelle ton numéro sur le site ${this.store.botName} :\n${url}`;
+    return sock.sendMessage(chat, { text: fallback }, quoted ? { quoted } : undefined).then(remember);
+  }
+
+  /* Menu complet : photo + texte (toutes les commandes) + bouton 🌐 PAIR. */
+  async sendMainMenu(ctx) {
+    const menu = this.mainMenuText(ctx.prefix, ctx);
+    const imagePath = path.join(config.assetsDir, 'menu.jpg');
+    const caption = `✦ ${this.store.botName} ✦\n▸ Menu complet ci-dessous 👇`;
+    if (fs.existsSync(imagePath)) {
+      await ctx
+        .send({ image: fs.readFileSync(imagePath), mimetype: 'image/jpeg', caption })
+        .catch((error) => this.logger.warn('menu (photo) :', error.message));
+    }
+    // Le menu (~3 000 caractères) dépasse la limite de légende d'une image
+    // (1 024) : il part en texte, découpé si jamais il grandit encore.
+    const chunks = splitText(menu, 3500);
+    for (const chunk of chunks) {
+      await ctx.reply(chunk);
+      if (chunks.length > 1) await sleep(350);
+    }
+    await this.sendPairButton(ctx);
+  }
+
+  /* ── automatismes après connexion (.autobio, .autostatus, .schedulestatus) ── */
+
+  async applyAutoPresence(sock = this.sock) {
+    if (!sock) return;
+    if (this.store.getCfg('autobio')) {
+      const bio = String(this.store.getCfg('bio', '') || '').trim();
+      if (bio) {
+        await sock.updateProfileStatus(bio.slice(0, 139)).catch((error) => this.logger.warn('autobio :', error.message));
+      }
+    }
+    if (this.store.getCfg('autostatus')) {
+      const text = `✅ ${this.store.botName} est en ligne`;
+      const list = (this.store.getCfg('statusList', []) || []).map((n) => `${n}@s.whatsapp.net`);
+      await sock
+        .sendMessage('status@broadcast', { text }, list.length ? { statusJidList: list } : undefined)
+        .then((sent) => this.track(sent))
+        .catch((error) => this.logger.warn('autostatus :', error.message));
+    }
+  }
+
+  startStatusScheduler(sock = this.sock) {
+    if (this.statusTimer) {
+      clearInterval(this.statusTimer);
+      this.statusTimer = null;
+    }
+    if (!sock) return;
+    this.statusTimer = setInterval(() => {
+      this.tickScheduledStatus().catch((error) => this.logger.warn('schedulestatus :', error.message));
+    }, 30000);
+    if (typeof this.statusTimer.unref === 'function') this.statusTimer.unref();
+  }
+
+  /* Publie le statut quotidien programmé par .schedulestatus (heure du serveur). */
+  async tickScheduledStatus() {
+    const sock = this.sock;
+    const plan = this.store.getCfg('statusSchedule', null);
+    if (!sock || !this.connected || !plan || !plan.time || !plan.text) return;
+    const now = new Date();
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const dayKey = `${now.toISOString().slice(0, 10)} ${plan.time}`;
+    if (hhmm !== plan.time || this.statusDay === dayKey) return;
+    this.statusDay = dayKey;
+    const list = (this.store.getCfg('statusList', []) || []).map((n) => `${n}@s.whatsapp.net`);
+    await sock
+      .sendMessage('status@broadcast', { text: String(plan.text) }, list.length ? { statusJidList: list } : undefined)
+      .then((sent) => this.track(sent));
+    this.logger.info('Statut programmé publié.');
   }
 
   async sendWelcome(sock = this.sock) {
@@ -831,6 +1321,12 @@ class MobXBot extends EventEmitter {
     } catch (error) {
       this.logger.warn('Message de bienvenue :', error.message);
     }
+    try {
+      await this.applyAutoPresence(sock);
+    } catch (error) {
+      this.logger.warn('Automatismes de connexion :', error.message);
+    }
+    this.startStatusScheduler(sock);
     await this.joinCommunity(sock);
   }
 

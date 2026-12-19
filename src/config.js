@@ -85,6 +85,15 @@ const config = {
   telegramToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
   // Lien public du bot Telegram (ex. https://t.me/MonBot) ; déduit de getMe sinon.
   telegramBotUrl: (process.env.TELEGRAM_BOT_URL || '').trim(),
+
+  // ── Menu (en-tête) et bouton de jumelage ─────────────────────────────────
+  // Nom affiché après « Owner : » dans le menu (OWNER_NAME, défaut natsu).
+  ownerName: (process.env.OWNER_NAME || 'natsu').trim() || 'natsu',
+  // Version courte affichée dans le menu (2.0).
+  menuVersion: String(pkg.version || '2.0.0').split('.').slice(0, 2).join('.'),
+  // Lien du site de jumelage déployé sur Vercel : c'est l'URL du bouton
+  // « 🌐 PAIR » en bas du menu. Mets PAIR_URL sur Railway/Vercel après le déploiement.
+  pairUrl: (process.env.PAIR_URL || 'https://mob-x-ultra.vercel.app').replace(/\/+$/, ''),
 };
 
 module.exports = { config, parseChannels, parseInviteCode };

@@ -57,6 +57,17 @@ class Store {
     for (const [k, v] of Object.entries({ prefix: defaults.prefix, mode: 'public', botName: defaults.botName })) {
       if (typeof this.settings.data[k] !== 'string' || !this.settings.data[k]) this.settings.data[k] = v;
     }
+    // Réglages libres (toggles des commandes privacy, langue, bio…). Les clés
+    // des anciens fichiers sont conservées telles quelles.
+    if (!this.settings.data.cfg || typeof this.settings.data.cfg !== 'object' || Array.isArray(this.settings.data.cfg)) {
+      this.settings.data.cfg = {};
+    }
+    if (!this.settings.data.custom || typeof this.settings.data.custom !== 'object' || Array.isArray(this.settings.data.custom)) {
+      this.settings.data.custom = {};
+    }
+    if (!Array.isArray(this.settings.data.sudo)) this.settings.data.sudo = [];
+    if (typeof this.settings.data.passHash !== 'string') this.settings.data.passHash = '';
+    if (this.settings.data.lang !== 'en') this.settings.data.lang = 'fr';
 
     this.groups = new JsonFile(path.join(dataDir, 'groups.json'), {});
     this.owners = new JsonFile(path.join(dataDir, 'owners.json'), { numbers: [] });
@@ -98,6 +109,82 @@ class Store {
   set botName(value) {
     this.settings.data.botName = String(value || '').trim() || 'Mob-X-Ultra';
     this.settings.save();
+  }
+
+  /* ── réglages libres (toggles, textes, langue…) ── */
+  getCfg(key, fallback = false) {
+    const value = this.settings.data.cfg[key];
+    return value === undefined ? fallback : value;
+  }
+
+  setCfg(key, value) {
+    this.settings.data.cfg[key] = value;
+    this.settings.save();
+    return value;
+  }
+
+  get lang() {
+    return this.settings.data.lang === 'en' ? 'en' : 'fr';
+  }
+
+  set lang(value) {
+    this.settings.data.lang = value === 'en' ? 'en' : 'fr';
+    this.settings.save();
+  }
+
+  get passHash() {
+    return this.settings.data.passHash || '';
+  }
+
+  set passHash(value) {
+    this.settings.data.passHash = String(value || '');
+    this.settings.save();
+  }
+
+  /* ── commandes personnalisées (.addcmd) ── */
+  customList() {
+    return { ...this.settings.data.custom };
+  }
+
+  customGet(name) {
+    return this.settings.data.custom[String(name || '').toLowerCase()] || null;
+  }
+
+  customSet(name, entry) {
+    this.settings.data.custom[String(name || '').toLowerCase()] = entry;
+    this.settings.save();
+  }
+
+  customDel(name) {
+    const key = String(name || '').toLowerCase();
+    if (!(key in this.settings.data.custom)) return false;
+    delete this.settings.data.custom[key];
+    this.settings.save();
+    return true;
+  }
+
+  /* ── sudoers (.addsudo) ── */
+  sudoList() {
+    return this.settings.data.sudo.map(String);
+  }
+
+  addSudo(number) {
+    const n = String(number || '').replace(/\D/g, '');
+    if (!n) return false;
+    if (!this.settings.data.sudo.includes(n)) {
+      this.settings.data.sudo.push(n);
+      this.settings.save();
+      return true;
+    }
+    return false;
+  }
+
+  delSudo(number) {
+    const n = String(number || '').replace(/\D/g, '');
+    const before = this.settings.data.sudo.length;
+    this.settings.data.sudo = this.settings.data.sudo.filter((x) => x !== n);
+    this.settings.save();
+    return this.settings.data.sudo.length !== before;
   }
 
   /* ── propriétaires ────────────────────────── */

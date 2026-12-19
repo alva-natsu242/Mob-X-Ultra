@@ -1,6 +1,6 @@
 'use strict';
 
-/* Mob-X-Ultra — BUG MENU : diagnostic, journaux et rapports de bug. */
+/* Mob-X-Ultra — diagnostic, journaux et rapports de bug (rattachés au bloc 𝗦𝘆𝘀𝘁𝗲𝗺). */
 
 const os = require('os');
 const { formatBytes, formatUptime, cleanNumber } = require('../utils');
@@ -11,18 +11,9 @@ function randomId() {
 
 module.exports = [
   {
-    name: 'bugmenu',
-    emoji: '🐞',
-    category: 'bug',
-    desc: 'Affiche le sous-menu BUG',
-    usage: 'bugmenu',
-    aliases: ['bmenu'],
-    run: async (ctx) => ctx.reply(ctx.bot.categoryMenu(ctx, 'bug')),
-  },
-  {
     name: 'bugreport',
     emoji: '📮',
-    category: 'bug',
+    category: 'system',
     desc: 'Envoie un rapport de bug au développeur / propriétaire',
     usage: 'bugreport <description du problème>',
     aliases: ['report', 'bug'],
@@ -70,7 +61,7 @@ module.exports = [
   {
     name: 'debug',
     emoji: '🛠️',
-    category: 'bug',
+    category: 'system',
     desc: 'État technique du bot (connexion, session, mémoire, version)',
     usage: 'debug',
     aliases: ['diag'],
@@ -100,7 +91,7 @@ module.exports = [
   {
     name: 'sysinfo',
     emoji: '💻',
-    category: 'bug',
+    category: 'system',
     desc: 'Informations système du serveur (CPU, RAM, OS, uptime)',
     usage: 'sysinfo',
     aliases: ['system', 'server'],
@@ -123,7 +114,7 @@ module.exports = [
   {
     name: 'logs',
     emoji: '📜',
-    category: 'bug',
+    category: 'system',
     desc: 'Affiche les derniers journaux du bot',
     usage: 'logs [nombre]',
     aliases: ['log'],
@@ -132,29 +123,6 @@ module.exports = [
       const lines = ctx.bot.logger.tail(count);
       if (!lines.length) return ctx.reply('📜 Aucun journal pour le moment.');
       return ctx.reply(`📜 *JOURNAUX* (${lines.length})\n\`\`\`\n${lines.join('\n').slice(-3500)}\n\`\`\``);
-    },
-  },
-  {
-    name: 'ping',
-    emoji: '🏓',
-    category: 'bug',
-    desc: 'Mesure la latence du bot',
-    usage: 'ping',
-    aliases: ['latence'],
-    run: async (ctx) => {
-      const started = Date.now();
-      const sent = await ctx.reply('🏓 Pong…');
-      const ms = Date.now() - started;
-      const text = `🏓 *Pong !*\n▸ Latence : ${ms} ms\n▸ Uptime : ${formatUptime(process.uptime())}`;
-      if (sent?.key) {
-        try {
-          await ctx.sock.sendMessage(ctx.chat, { text, edit: sent.key });
-          return;
-        } catch {
-          /* édition non supportée : on envoie un nouveau message */
-        }
-      }
-      return ctx.reply(text);
     },
   },
 ];

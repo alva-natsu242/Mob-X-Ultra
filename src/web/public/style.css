@@ -107,6 +107,46 @@ code {
   letter-spacing: -0.015em;
 }
 
+/* Bouton « retour en haut » dans le coin : ramène à l'accueil du site. */
+.btn-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--trait);
+  border-radius: 999px;
+  background: rgba(12, 42, 52, 0.72);
+  color: var(--creme);
+  font-family: var(--texte);
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.btn-home svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  transition: transform 0.15s ease;
+}
+
+.btn-home:hover {
+  border-color: rgba(255, 178, 62, 0.6);
+  background: rgba(255, 178, 62, 0.12);
+  color: var(--soleil-clair);
+}
+
+.btn-home:hover svg {
+  transform: translateY(-2px);
+}
+
+.btn-home:active {
+  transform: translateY(1px);
+}
+
 /* ── Grille principale ─────────────────────────────────────────────────── */
 
 .layout {
@@ -402,6 +442,7 @@ code {
 
 .btn:focus-visible,
 .brand:focus-visible,
+.btn-home:focus-visible,
 .summary-focus:focus-visible,
 summary:focus-visible {
   outline: 3px solid var(--menthe);
@@ -793,6 +834,21 @@ summary:focus-visible {
   .brand-mark {
     width: 34px;
     height: 34px;
+  }
+
+  .btn-home {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .btn-home span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
   .layout {

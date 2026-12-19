@@ -1,68 +1,67 @@
 'use strict';
 
-/* Mob-X-Ultra — construction des menus (principal + sous-menus par catégorie). */
+/* Mob-X-Ultra — construction du menu (un seul menu, toutes les commandes) et
+   du message de bienvenue. Le dessin reprend le modèle validé :
+
+   ╭────────────────╮
+   > ✦  M O B - X - U L T R A  ✦
+   > .
+   > ▸ User : …
+   > ▸ Owner : natsu
+   > ▸ Botnam : …
+   > ▸ Runtime : …
+   > ▸ Version : 2.0
+   ╰────────────────╯
+
+   ╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮
+   │
+   │☇ .ping
+   …
+   ╰────────────────╯
+*/
 
 const { config } = require('./config');
 
 const CATEGORIES = {
-  owner: {
-    key: 'owner',
-    title: 'OWNER MENU',
-    badge: '🅾️',
-    command: 'ownermenu',
-    hint: 'Contrôle du bot',
-  },
-  group: {
-    key: 'group',
-    title: 'GROUP MENU',
-    badge: '👥',
-    command: 'groupmenu',
-    hint: 'Gestion des groupes',
-  },
-  tool: {
-    key: 'tool',
-    title: 'TOOL MENU',
-    badge: '🧰',
-    command: 'toolmenu',
-    hint: 'Outils pratiques',
-  },
-  bug: {
-    key: 'bug',
-    title: 'BUG MENU',
-    badge: '🐞',
-    command: 'bugmenu',
-    hint: 'Diagnostic & rapports',
-  },
+  system: { key: 'system', title: '𝗦𝘆𝘀𝘁𝗲𝗺', hint: 'Commandes de base du bot' },
+  privacy: { key: 'privacy', title: '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', hint: 'Réglages, protection et confidentialité' },
+  media: { key: 'media', title: '𝗠𝗲𝗱𝗶𝗮', hint: 'Téléchargements et conversions' },
+  group: { key: 'group', title: '𝗚𝗿𝗼𝘂𝗽', hint: 'Gestion des groupes' },
+  ai: { key: 'ai', title: 'AI', hint: 'Intelligence artificielle et images' },
+  personal: { key: 'personal', title: '𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹', hint: 'Outils du quotidien' },
+  game: { key: 'game', title: '𝗚𝗮𝗺𝗲', hint: 'Petits jeux' },
+  fun: { key: 'fun', title: '𝗔𝗱𝘃𝗲𝗿', hint: 'Blagues, défis et découvertes' },
+  compliment: { key: 'compliment', title: '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁', hint: 'Mots doux et compliments' },
 };
 
-const ORDER = ['owner', 'group', 'tool', 'bug'];
+const ORDER = ['system', 'privacy', 'media', 'group', 'ai', 'personal', 'game', 'fun', 'compliment'];
 
-function header(title) {
-  const bar = '━'.repeat(30);
-  return `╭${bar}╮\n┃  ✦ ${title}\n╰${bar}╯`;
+const BOX_TOP = '╭────────────────╮';
+const BOX_BOTTOM = '╰────────────────╯';
+
+function listBlock(title, items) {
+  const lines = [`╭──⫷⫸ ${title} ⫷⫸──╮`, '│'];
+  for (const item of items) lines.push(`│☇ ${item}`);
+  lines.push(BOX_BOTTOM);
+  return lines.join('\n');
 }
 
-function mainMenu({ prefix, botName, mode, total, counts, ownerLabel }) {
-  const lines = [];
-  lines.push(`╔══════════════════════════════╗`);
-  lines.push(`   ✦  M O B - X - U L T R A  ✦`);
-  lines.push(`╚══════════════════════════════╝`);
-  lines.push('');
-  lines.push(`▸ Bot      : ${botName}`);
-  lines.push(`▸ Owner    : ${ownerLabel}`);
-  lines.push(`▸ Préfixe  : ${prefix}`);
-  lines.push(`▸ Mode     : ${mode}`);
-  lines.push(`▸ Commandes: ${total}`);
-  lines.push('');
-  for (const key of ORDER) {
-    const c = CATEGORIES[key];
-    lines.push(`┌─ ${c.badge} ${c.title}  (${counts[key] || 0})`);
-    lines.push(`└─ ${prefix}${c.command}  ·  ${c.hint}`);
+function mainMenu({ prefix, botName, ownerName, userLabel, runtime, version, sections }) {
+  const lines = [
+    BOX_TOP,
+    '> ✦  M O B - X - U L T R A  ✦',
+    `> ${prefix}`,
+    `> ▸ User : ${userLabel || '—'}`,
+    `> ▸ Owner : ${ownerName || config.ownerName}`,
+    `> ▸ Botnam : ${botName}`,
+    `> ▸ Runtime : ${runtime || '—'}`,
+    `> ▸ Version : ${version || config.menuVersion}`,
+    BOX_BOTTOM,
+  ];
+  for (const section of sections || []) {
+    lines.push('');
+    lines.push(listBlock(section.title, section.items));
   }
-  lines.push('');
-  lines.push(`${prefix}menu  ▸  réafficher ce menu`);
-  lines.push('━'.repeat(32));
-  lines.push(`Dev : ${config.dev}`);
   return lines.join('\n');
 }
 
@@ -84,26 +83,4 @@ function welcomeText({ botName, ownerLabel, prefix, mode, total }) {
   ].join('\n');
 }
 
-function categoryMenu(categoryKey, { prefix, commands, ownerLabel, botName, mode }) {
-  const c = CATEGORIES[categoryKey];
-  const list = commands.filter((cmd) => cmd.category === categoryKey);
-  const lines = [];
-  lines.push(header(c.title));
-  lines.push('');
-  lines.push(`▸ Bot   : ${botName}   ▸ Mode : ${mode}`);
-  lines.push(`▸ Owner : ${ownerLabel}`);
-  lines.push(`▸ Total : ${list.length} commandes`);
-  lines.push('');
-  for (const cmd of list) {
-    const usage = `${prefix}${cmd.usage || cmd.name}`;
-    lines.push(`┌ ▸ ${usage}`);
-    lines.push(`│   ${cmd.desc}`);
-    lines.push(`└─`);
-  }
-  lines.push(`Retour : ${prefix}menu`);
-  lines.push('━'.repeat(32));
-  lines.push(`Dev : ${config.dev}`);
-  return lines.join('\n');
-}
-
-module.exports = { CATEGORIES, ORDER, mainMenu, categoryMenu, welcomeText };
+module.exports = { CATEGORIES, ORDER, mainMenu, listBlock, welcomeText };
