@@ -34,6 +34,7 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
   groupe officiel (une seule fois par session, voir plus bas).
 - **Message de bienvenue** envoyé au propriétaire à la connexion (texte seul : état, bot,
   propriétaire, préfixe, mode, nombre de commandes).
+- **Accès aux commandes** : hors commandes `Group` (qui gardent leurs règles admin du groupe / bot admin), tout est réservé au propriétaire et répond « ❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴 » ; seules les commandes publiques restent ouvertes à tous : `.menu`, `.help`, `.ping`, `.runtime`, `.uptime`, `.botinfo`, `.infobot`, `.list`, `.owner`, `.pair`/`.connect`, `.bugreport`.
 - **Anti-lien** par groupe (`.antilink on`), mode `public` ou `self` (owner uniquement),
   préfixe et nom du bot modifiables.
 - **Rapports de bug** enregistrés (`.bugreport`) et transmis au propriétaire.

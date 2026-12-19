@@ -22,7 +22,7 @@ const DICTS = {
 
     // ── Erreurs et permissions ──────────────────────────────────────────
     'cmd.unknown': '❓ Commande inconnue : *{prefix}{cmd}*\nTape {prefix}menu pour voir la liste.',
-    'perm.owner': '⛔ Commande réservée au propriétaire du bot.',
+    'perm.owner': '❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴',
     'perm.groupOnly': "👥 Cette commande s'utilise uniquement dans un groupe.",
     'perm.groupAdmin': '⛔ Commande réservée aux administrateurs du groupe.',
     'perm.botAdmin': '🤖 Je dois être administrateur du groupe pour faire ça.',
@@ -56,7 +56,7 @@ const DICTS = {
     'lang.names.fr': 'French',
 
     'cmd.unknown': '❓ Unknown command: *{prefix}{cmd}*\nType {prefix}menu to see the list.',
-    'perm.owner': '⛔ This command is reserved for the bot owner.',
+    'perm.owner': '❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴',
     'perm.groupOnly': '👥 This command only works in a group.',
     'perm.groupAdmin': '⛔ This command is reserved for group admins.',
     'perm.botAdmin': '🤖 I need to be a group admin to do that.',

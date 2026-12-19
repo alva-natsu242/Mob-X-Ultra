@@ -90,6 +90,7 @@ async function main() {
   /* 2. Registre --------------------------------------------------------- */
   section('Registre des commandes');
   const registry = require('../src/commands');
+  const registryPublic = registry;
   const { config } = require('../src/config');
   const utils = require('../src/utils');
 
@@ -216,12 +217,16 @@ async function main() {
     'i18n : t(lang, clé, vars) traduit, remplace les variables et retombe sur la clé',
   );
   assert(
-    ['perm.owner', 'perm.groupOnly', 'perm.groupAdmin', 'perm.botAdmin', 'err.command', 'lang.current', 'runtime.result', 'botinfo.result', 'uptime.result', 'welcome.body', 'ai.system', 'autostatus.online'].every((key) => {
+    ['perm.groupOnly', 'perm.groupAdmin', 'perm.botAdmin', 'err.command', 'lang.current', 'runtime.result', 'botinfo.result', 'uptime.result', 'welcome.body', 'ai.system', 'autostatus.online'].every((key) => {
         const fr = i18n.t('fr', key, fullVars);
         const en = i18n.t('en', key, fullVars);
         return fr !== en && !/[{}]/.test(fr) && !/[{}]/.test(en);
       }),
     'i18n : les messages clés diffèrent en anglais et toutes les variables sont remplacées',
+  );
+  assert(
+    i18n.t('fr', 'perm.owner') === '❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴' && i18n.t('en', 'perm.owner') === '❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴',
+    'perm.owner : message « ❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴 » (identique en fr et en)',
   );
 
   // .lang : la confirmation et les réponses suivantes changent tout de suite.
@@ -612,6 +617,37 @@ async function main() {
     assert(
       sent.length === 1 && typeof sent[0].content.text === 'string' && /Mot de passe/.test(sent[0].content.text),
       'bouton « Copier » refusé : repli sur le texte simple',
+    );
+
+    // Commandes : hors « Group », seules la petite liste publique (.menu, .ping,
+    // .uptime…) répond à un non-propriétaire ; le reste = « Owner Only ».
+    const nonOwner = '242069999999@s.whatsapp.net';
+    sent.length = 0;
+    await bot.handleMessage({
+      key: { remoteJid: nonOwner, fromMe: false, id: 'BAE5LOCK1' },
+      message: { conversation: '.genpass 12' },
+    });
+    const lockText = sent.map((m) => m.content.text || '').join('\n');
+    assert(
+      sent.length === 1 && lockText === '❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴',
+      'commande non publique : répond « Owner Only » à un non-propriétaire',
+    );
+    sent.length = 0;
+    await bot.handleMessage({
+      key: { remoteJid: nonOwner, fromMe: false, id: 'BAE5LOCK2' },
+      message: { conversation: '.ping' },
+    });
+    const publicText = sent.map((m) => m.content.text || '').join('\n');
+    assert(
+      sent.length >= 1 && !/Owner Only/.test(publicText) && /Pong/.test(publicText),
+      '.ping reste accessible à tout le monde',
+    );
+    assert(
+      ['menu', 'help', 'ping', 'uptime', 'runtime', 'botinfo', 'infobot', 'list', 'owner', 'pair', 'connect', 'bugreport'].every((n) => registryPublic.isPublic(registryPublic.get(n))) &&
+        !registryPublic.isPublic(registryPublic.get('genpass')) &&
+        !registryPublic.isPublic(registryPublic.get('sticker')) &&
+        registryPublic.counts().group === 35,
+      'liste publique : menu, ping, uptime… seulement (commandes Group inchangées)',
     );
 
     sent.length = 0;

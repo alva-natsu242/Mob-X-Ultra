@@ -1180,7 +1180,12 @@ class MobXBot extends EventEmitter {
     // Mode self : tout est réservé au propriétaire (et aux sudoers).
     if (settings.mode === 'self' && !isOwner) return;
 
-    if (cmd.ownerOnly && !isOwner) {
+    // Propriétaire uniquement : les commandes marquées ownerOnly, et par défaut
+    // TOUTES les commandes hors « Group » sauf la petite liste publique
+    // (.menu, .ping, .uptime…). Les commandes de groupe gardent leurs règles
+    // (admin du groupe, bot admin…).
+    const ownerLocked = cmd.ownerOnly || (cmd.category !== 'group' && !registry.isPublic(cmd));
+    if (ownerLocked && !isOwner) {
       await this.sendMessage(chat, { text: tr('perm.owner') }, msg);
       return;
     }

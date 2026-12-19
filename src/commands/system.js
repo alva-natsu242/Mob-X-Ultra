@@ -222,12 +222,12 @@ module.exports = [
     name: 'public',
     emoji: '🌍',
     category: 'system',
-    desc: 'Remet le bot en mode public (tout le monde peut utiliser les commandes)',
+    desc: 'Remet le bot en mode public (commandes publiques + commandes de groupe accessibles à tous)',
     usage: 'public',
     ownerOnly: true,
     run: async (ctx) => {
       ctx.bot.store.mode = 'public';
-      return ctx.reply('🌍 Mode *public* activé : tout le monde peut utiliser les commandes.');
+      return ctx.reply('🌍 Mode *public* activé : les commandes publiques (menu, ping, uptime…) et les commandes de groupe sont accessibles à tous ; le reste répond « Owner Only ».');
     },
   },
   {

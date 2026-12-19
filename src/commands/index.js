@@ -65,6 +65,17 @@ for (const cmd of modules) {
 
 const all = modules;
 
+/* Commandes accessibles à TOUT LE MONDE (hors commandes « Group », qui
+   gardent leurs propres règles adminOnly / botAdminOnly). Toutes les autres
+   commandes répondent « Owner Only » à un non-propriétaire. */
+const PUBLIC = new Set([
+  'menu', 'help', 'ping', 'runtime', 'uptime', 'botinfo', 'infobot', 'list', 'owner', 'pair', 'connect', 'bugreport',
+]);
+
+function isPublic(cmd) {
+  return Boolean(cmd && PUBLIC.has(String(cmd.name).toLowerCase()));
+}
+
 function get(name) {
   return byName.get(String(name || '').toLowerCase());
 }
@@ -111,4 +122,4 @@ function getMainMenu(ctx = {}) {
   });
 }
 
-module.exports = { all, get, list, counts, itemsOf, sectionsOf, getMainMenu, CATEGORIES, ORDER };
+module.exports = { all, get, list, counts, itemsOf, sectionsOf, getMainMenu, CATEGORIES, ORDER, PUBLIC, isPublic };
