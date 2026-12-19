@@ -8,13 +8,11 @@
   "routes": [
     {
       "src": "/api/(.*)",
-      "dest": "${BACKEND_URL}/api/$1",
-      "env": ["BACKEND_URL"]
+      "dest": "https://mob-x-ultra-production.up.railway.app/api/$1"
     },
     {
       "src": "/healthz",
-      "dest": "${BACKEND_URL}/healthz",
-      "env": ["BACKEND_URL"]
+      "dest": "https://mob-x-ultra-production.up.railway.app/healthz"
     },
     {
       "handle": "filesystem"

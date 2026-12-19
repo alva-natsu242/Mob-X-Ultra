@@ -648,7 +648,10 @@ async function main() {
     'site : thème blanc + bleu (palette claire, plus aucun ancien fond sombre)',
   );
   assert(
-    ['Accueil', 'Support', 'CHN', 'BUY FILE'].every((label) => navHtml.includes(`<span>${label}</span>`)) &&
+    ['nav.home|Accueil', 'nav.support|Support', 'nav.chn|CHN', 'nav.buy|BUY FILE'].every((pair) => {
+      const [key, label] = pair.split('|');
+      return navHtml.includes(`data-i18n="${key}">${label}</span>`);
+    }) &&
       /class="nav-btn nav-buy"/.test(navHtml) &&
       /href="https:\/\/whatsapp\.com\/channel\//.test(navHtml),
     'site : barre du haut avec Accueil, Support, CHN et 🛒 BUY FILE',
@@ -735,8 +738,60 @@ async function main() {
     'app.js : vérifie la connexion au démarrage, se connecte, se déconnecte, et retourne à la porte sur 401',
   );
   assert(
-    appJs.includes('function errorText') && appJs.includes("'[object Object]'") && appJs.includes('errorText(data && data.error,'),
+    appJs.includes('function errorText') && appJs.includes("'[object Object]'") && appJs.includes('errorText(data.error,'),
     'app.js : les erreurs objet sont converties en texte lisible (plus de « [object Object] »)',
+  );
+
+  /* Proxy Vercel : pointe directement sur le bot Railway actif (pas de BACKEND_URL). */
+  const vercel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
+  const routes = vercel.routes || [];
+  const apiRoute = routes.find((r) => r.src === '/api/(.*)') || {};
+  const healthRoute = routes.find((r) => r.src === '/healthz') || {};
+  assert(
+    apiRoute.dest === 'https://mob-x-ultra-production.up.railway.app/api/$1' &&
+      healthRoute.dest === 'https://mob-x-ultra-production.up.railway.app/healthz' &&
+      !JSON.stringify(vercel).includes('${BACKEND_URL}') &&
+      vercel.outputDirectory === 'src/web/public' &&
+      routes.some((r) => r.handle === 'filesystem'),
+    'vercel.json : /api/* et /healthz relayés vers le bot Railway actif (sans variable BACKEND_URL)',
+  );
+
+  /* Bouton FR / EN en haut du site + textes traduits. */
+  assert(
+    /<div class="topbar-right">[\s\S]{0,400}?class="lang-switch"[\s\S]{0,300}?data-lang="fr"[\s\S]{0,200}?data-lang="en"/.test(html) &&
+      html.indexOf('class="lang-switch"') < html.indexOf('id="gate"') &&
+      html.indexOf('class="lang-switch"') < html.indexOf('id="app"'),
+    'site : bouton FR / EN en haut de la page, visible aussi sur l’écran de connexion',
+  );
+  assert(
+    appJs.includes('const I18N = {') && /\bfr:\s*{/.test(appJs) && /\ben:\s*{/.test(appJs) &&
+      appJs.includes('function applyLang') && appJs.includes("'mx-lang'") &&
+      appJs.includes("'login.bad': 'Nom ou mot de passe incorrect.'") &&
+      appJs.includes("'login.bad': 'Incorrect name or password.'") &&
+      appJs.includes("'gate.submit': 'Entrer'") && appJs.includes("'gate.submit': 'Log in'") &&
+      appJs.includes("querySelectorAll('.lang-btn')"),
+    'app.js : site bilingue FR / EN (dictionnaire complet, choix mémorisé dans le navigateur)',
+  );
+  assert(
+    /\.lang-switch\s*{/.test(css) && /\.lang-btn\s*{/.test(css) && /\.lang-btn\[aria-pressed="true"\]/.test(css) &&
+      /\.topbar-right\s*{/.test(css),
+    'style.css : sélecteur de langue stylé (FR / EN) dans la barre du haut',
+  );
+  assert(
+    appJs.includes('async function readJson(res)') && appJs.includes("type.includes('json')") &&
+      appJs.includes("'err.server'") && appJs.includes('res.status === 404') &&
+      (appJs.match(/await readJson\(res\)/g) || []).length >= 2,
+    'app.js : réponse non JSON du proxy (404 texte, 502…) → message serveur lisible au lieu de « failed »',
+  );
+  // Toutes les entrées du dictionnaire français existent aussi en anglais.
+  const siteFrBlock = (appJs.match(/\n    fr: \{([\s\S]*?)\n    \},\n    en: \{/) || ['', ''])[1];
+  const siteEnBlock = (appJs.match(/\n    en: \{([\s\S]*?)\n    \},\n  \};/) || ['', ''])[1];
+  const siteKeys = (block) => (block.match(/^      '[a-zA-Z.]+':/gm) || []).map((k) => k.trim().replace(/:$/, ''));
+  const siteFrKeys = siteKeys(siteFrBlock);
+  const siteEnKeys = siteKeys(siteEnBlock);
+  assert(
+    siteFrKeys.length > 50 && siteFrKeys.length === siteEnKeys.length && siteFrKeys.every((k) => siteEnKeys.includes(k)),
+    `app.js : clés I18N fr/en identiques (${siteFrKeys.length} clés)`,
   );
 
   /* 7. Communauté : chaînes suivies + groupe rejoint -------------------- */

@@ -152,13 +152,20 @@ Le bot doit tourner sur Railway (connexion WhatsApp permanente) ; Vercel ne sert
 de jumelage et relaie les appels à Railway. `vercel.json` (à la racine du dépôt) fait cela :
 
 - il publie `src/web/public` (la page du site) ;
-- il relaie `/api/*` et `/healthz` vers `${BACKEND_URL}`.
+- il relaie `/api/*` et `/healthz` vers l'adresse Railway du bot, écrite **en dur** dans
+  `vercel.json` : `https://mob-x-ultra-production.up.railway.app` (aucune variable
+  d'environnement à créer sur Vercel — l'ancienne `${BACKEND_URL}` n'était pas remplacée et
+  Vercel répondait 404 sur `/api/*`).
 
-Sur Vercel : **Add New → Project** → importe `alva-natsu242/Mob-X-Ultra` → dans
-*Settings → Environment Variables*, ajoute `BACKEND_URL` = l'adresse Railway **sans slash final**
-(ex. `https://mob-x-ultra.up.railway.app`) → **Redeploy**. Ensuite `https://<projet>.vercel.app`
-affiche le site ; si `BACKEND_URL` est absente ou fausse, la page s'affiche mais le formulaire
-répond « serveur injoignable ».
+Sur Vercel : **Add New → Project** → importe `alva-natsu242/Mob-X-Ultra` (ou **Redeploy** si le
+projet existe déjà) → `https://<projet>.vercel.app` affiche le site et se connecte au bot.
+Si le bot Railway change de domaine, remplace l'adresse dans `vercel.json` puis redéploie.
+Vérification rapide : `https://<projet>.vercel.app/api/auth/me` doit répondre
+`{"ok":true,"user":null}` (et non un texte `NOT_FOUND`).
+
+Le site existe en **français et en anglais** : le bouton **FR / EN** en haut à droite change
+tous les textes (y compris les messages d'erreur) et mémorise le choix dans le navigateur ;
+par défaut, la langue du navigateur est utilisée (français sinon).
 
 ## Connexion obligatoire (site + bot Telegram)
 

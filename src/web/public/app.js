@@ -50,13 +50,235 @@
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scrollBehavior = reduceMotion ? 'auto' : 'smooth';
 
-  const STATE_LABELS = {
-    idle: 'Hors ligne',
-    starting: 'Préparation…',
-    code: 'Code prêt',
-    connected: 'Connecté',
-    error: 'À réessayer',
+  /* ── langue du site (FR / EN), choisie avec le bouton en haut à droite ── */
+
+  const I18N = {
+    fr: {
+      'doc.title': 'Mob-X-Ultra — Jumelage WhatsApp',
+      'doc.desc': 'Lie ton WhatsApp à Mob-X-Ultra avec un code à 8 caractères.',
+      'lang.label': 'Langue',
+      'nav.menuOpen': 'Ouvrir le menu',
+      'nav.menuClose': 'Fermer le menu',
+      'nav.home': 'Accueil',
+      'nav.support': 'Support',
+      'nav.chn': 'CHN',
+      'nav.buy': 'BUY FILE',
+      'nav.logout': 'Déconnexion',
+      'gate.kicker': 'Accès réservé',
+      'gate.title': 'Connexion',
+      'gate.lede': "Entre le nom et le mot de passe de ton compte. Aucun e-mail, aucun compte Google : l'accès est ouvert par l'administrateur.",
+      'gate.name': 'Nom du compte',
+      'gate.namePh': 'ton nom',
+      'gate.password': 'Mot de passe',
+      'gate.submit': 'Entrer',
+      'gate.submitting': 'Connexion…',
+      'gate.fine': "Pas encore de compte ? Demande-le à l'administrateur : ouvre le menu en haut à gauche, puis Support ou BUY FILE.",
+      'login.shortName': 'Entre ton nom de compte (3 caractères minimum).',
+      'login.shortPass': 'Entre ton mot de passe (6 caractères minimum).',
+      'login.bad': 'Nom ou mot de passe incorrect.',
+      'login.failed': 'Connexion impossible pour le moment.',
+      'login.offline': 'Serveur injoignable. Vérifie ta connexion puis réessaie.',
+      'login.required': 'Connexion requise : reconnecte-toi pour continuer.',
+      'err.generic': "La demande n'a pas abouti. Réessaie dans un instant.",
+      'err.server': 'Le serveur du bot ne répond pas pour le moment. Réessaie dans quelques instants.',
+      'err.network': 'Impossible de joindre le serveur. Vérifie ta connexion puis réessaie.',
+      'err.badNumber': 'Numéro invalide : 8 à 15 chiffres, indicatif pays inclus (ex. 24206…).',
+      'err.limit': "Limite atteinte : le bot gère déjà le nombre maximal d'appareils. Déconnecte un appareil avant d'en jumeler un autre.",
+      'err.tooMany': 'Trop de tentatives. Réessaie dans quelques minutes.',
+      'status.offline': 'Serveur injoignable',
+      'status.unavailable': 'Serveur indisponible',
+      'hero.kicker': 'Jumelage WhatsApp · Mob-X-Ultra',
+      'hero.title': 'Ton WhatsApp en ligne, <span class="hl">en moins d\'une minute.</span>',
+      'hero.lede': "Entre ton numéro, reçois un code à 8 caractères, saisis-le dans WhatsApp : le bot prend le relais et répond à toutes tes commandes.",
+      'hero.channel': 'Suivre la chaîne WhatsApp',
+      'hero.point1': "commandes prêtes à l'emploi",
+      'hero.point2': 'catégories : média, IA, groupes…',
+      'hero.point3': 'ton bot reste en ligne',
+      'console.step': 'Étape 1 sur 3',
+      'console.title': "Jumeler l'appareil",
+      'state.idle': 'Hors ligne',
+      'state.starting': 'Préparation…',
+      'state.code': 'Code prêt',
+      'state.connected': 'Connecté',
+      'state.error': 'À réessayer',
+      'form.label': 'Numéro WhatsApp à relier',
+      'form.help': 'Indicatif pays inclus, sans « + ». Exemple : 242 06 123 4567 pour le Congo.',
+      'form.submit': 'Recevoir le code',
+      'form.busy': 'Envoi de la demande…',
+      'form.fine': "Le code s'affiche ici. Tu le saisis dans WhatsApp, puis cet appareil est lié à Mob-X-Ultra.",
+      'form.badNumber': "Entre un numéro complet avec l'indicatif pays (8 à 15 chiffres, sans le +).",
+      'form.noNumber': 'Entre ton numéro pour demander un nouveau code.',
+      'pending.title': 'WhatsApp prépare ton code…',
+      'pending.help': "Ça prend quelques secondes. Reste sur cette page : le code s'affiche dès qu'il est prêt.",
+      'code.label': 'Ton code de jumelage',
+      'code.copy': 'Copier le code',
+      'code.copied': 'Code copié',
+      'code.none': "Aucun code à copier pour l'instant.",
+      'code.copyFail': 'Copie impossible — sélectionne le code à la main.',
+      'code.steps': '<li>Ouvre WhatsApp sur le téléphone à relier.</li><li>Va dans <b>Appareils liés</b>, puis <b>Lier un appareil</b>.</li><li>Choisis <b>Lier avec un numéro de téléphone</b> et saisis le code.</li>',
+      'code.waiting': 'En attente de la validation sur le téléphone…',
+      'code.new': 'Demander un nouveau code',
+      'code.newIn': 'Nouveau code dans {n} s',
+      'linked.toast': 'Appareil lié ✓',
+      'linked.failed': 'Le jumelage a échoué. Réessaie dans un instant.',
+      'linked.label': 'Appareil lié',
+      'linked.title': 'Mob-X-Ultra est en ligne',
+      'linked.hint': 'Tape <code>.menu</code> dans une discussion WhatsApp pour afficher le menu.',
+      'linked.again': 'Jumeler un autre numéro',
+      'ribbon.instant': 'Jumelage instantané',
+      'ribbon.commands': '204 commandes',
+      'footer.channel': 'Chaîne WhatsApp',
+      'dialog.buy': '🛒 BUY FILE',
+      'dialog.support': 'Support',
+      'dialog.close': 'Fermer la fenêtre',
+      'buy.text': 'Deux moyens simples pour nous contacter et recevoir ton fichier ou ton bot.',
+      'buy.note': 'Réponse rapide, 7 jours sur 7.',
+      'support.text': 'Une question, un souci de jumelage ou une commande qui bloque ? Écris-nous, on répond vite.',
+      'chn.name': 'Chaîne WhatsApp',
+      'chn.sub': 'Nouveautés et annonces',
+    },
+    en: {
+      'doc.title': 'Mob-X-Ultra — WhatsApp pairing',
+      'doc.desc': 'Link your WhatsApp to Mob-X-Ultra with an 8-character code.',
+      'lang.label': 'Language',
+      'nav.menuOpen': 'Open menu',
+      'nav.menuClose': 'Close menu',
+      'nav.home': 'Home',
+      'nav.support': 'Support',
+      'nav.chn': 'CHN',
+      'nav.buy': 'BUY FILE',
+      'nav.logout': 'Log out',
+      'gate.kicker': 'Restricted access',
+      'gate.title': 'Login',
+      'gate.lede': 'Enter your account name and password. No email, no Google account: access is granted by the administrator.',
+      'gate.name': 'Account name',
+      'gate.namePh': 'your name',
+      'gate.password': 'Password',
+      'gate.submit': 'Log in',
+      'gate.submitting': 'Logging in…',
+      'gate.fine': 'No account yet? Ask the administrator: open the menu at the top left, then Support or BUY FILE.',
+      'login.shortName': 'Enter your account name (at least 3 characters).',
+      'login.shortPass': 'Enter your password (at least 6 characters).',
+      'login.bad': 'Incorrect name or password.',
+      'login.failed': 'Login is not possible right now.',
+      'login.offline': 'Server unreachable. Check your connection and try again.',
+      'login.required': 'Login required: log in again to continue.',
+      'err.generic': 'The request did not go through. Try again in a moment.',
+      'err.server': 'The bot server is not responding right now. Try again in a few moments.',
+      'err.network': 'Cannot reach the server. Check your connection and try again.',
+      'err.badNumber': 'Invalid number: 8 to 15 digits, country code included (e.g. 24206…).',
+      'err.limit': 'Limit reached: the bot already handles the maximum number of devices. Unlink a device before linking another one.',
+      'err.tooMany': 'Too many attempts. Try again in a few minutes.',
+      'status.offline': 'Server unreachable',
+      'status.unavailable': 'Server unavailable',
+      'hero.kicker': 'WhatsApp pairing · Mob-X-Ultra',
+      'hero.title': 'Your WhatsApp online, <span class="hl">in under a minute.</span>',
+      'hero.lede': 'Enter your number, get an 8-character code, type it in WhatsApp: the bot takes over and answers all your commands.',
+      'hero.channel': 'Follow the WhatsApp channel',
+      'hero.point1': 'ready-to-use commands',
+      'hero.point2': 'categories: media, AI, groups…',
+      'hero.point3': 'your bot stays online',
+      'console.step': 'Step 1 of 3',
+      'console.title': 'Link your device',
+      'state.idle': 'Offline',
+      'state.starting': 'Preparing…',
+      'state.code': 'Code ready',
+      'state.connected': 'Connected',
+      'state.error': 'Try again',
+      'form.label': 'WhatsApp number to link',
+      'form.help': 'Country code included, no “+”. Example: 242 06 123 4567 for Congo.',
+      'form.submit': 'Get the code',
+      'form.busy': 'Sending request…',
+      'form.fine': 'The code appears here. Type it in WhatsApp, then this device is linked to Mob-X-Ultra.',
+      'form.badNumber': 'Enter the full number with the country code (8 to 15 digits, no +).',
+      'form.noNumber': 'Enter your number to request a new code.',
+      'pending.title': 'WhatsApp is preparing your code…',
+      'pending.help': 'This takes a few seconds. Stay on this page: the code appears as soon as it is ready.',
+      'code.label': 'Your pairing code',
+      'code.copy': 'Copy code',
+      'code.copied': 'Code copied',
+      'code.none': 'No code to copy right now.',
+      'code.copyFail': 'Copy failed — select the code by hand.',
+      'code.steps': '<li>Open WhatsApp on the phone you want to link.</li><li>Go to <b>Linked devices</b>, then <b>Link a device</b>.</li><li>Choose <b>Link with phone number</b> and enter the code.</li>',
+      'code.waiting': 'Waiting for confirmation on the phone…',
+      'code.new': 'Request a new code',
+      'code.newIn': 'New code in {n} s',
+      'linked.toast': 'Device linked ✓',
+      'linked.failed': 'Pairing failed. Try again in a moment.',
+      'linked.label': 'Device linked',
+      'linked.title': 'Mob-X-Ultra is online',
+      'linked.hint': 'Type <code>.menu</code> in any WhatsApp chat to open the menu.',
+      'linked.again': 'Link another number',
+      'ribbon.instant': 'Instant pairing',
+      'ribbon.commands': '204 commands',
+      'footer.channel': 'WhatsApp channel',
+      'dialog.buy': '🛒 BUY FILE',
+      'dialog.support': 'Support',
+      'dialog.close': 'Close window',
+      'buy.text': 'Two simple ways to reach us and get your file or your bot.',
+      'buy.note': 'Fast reply, 7 days a week.',
+      'support.text': 'A question, a pairing issue or a command that fails? Write to us, we reply fast.',
+      'chn.name': 'WhatsApp channel',
+      'chn.sub': 'News and announcements',
+    },
   };
+
+  function normalizeLang(value) {
+    return String(value || '').trim().toLowerCase().indexOf('en') === 0 ? 'en' : 'fr';
+  }
+
+  // Choix mémorisé (bouton FR/EN) ; sinon langue du navigateur (français par défaut).
+  const initialLang = storageGet(localStorage, 'mx-lang');
+  let lang = normalizeLang(initialLang || (navigator.language || 'fr'));
+
+  function t(key, vars) {
+    const dict = I18N[lang] || I18N.fr;
+    let text = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : I18N.fr[key];
+    if (text === undefined) text = key;
+    if (vars) {
+      for (const [name, value] of Object.entries(vars)) text = text.split(`{${name}}`).join(String(value));
+    }
+    return text;
+  }
+
+  // Messages d'erreur du serveur (en français) traduits quand le site est en anglais.
+  const SERVER_MESSAGES = [
+    [/^Numéro invalide/i, 'err.badNumber'],
+    [/^Limite atteinte/i, 'err.limit'],
+    [/^Connexion requise/i, 'login.required'],
+    [/^Trop de tentatives/i, 'err.tooMany'],
+  ];
+
+  function serverError(text) {
+    const message = errorText(text, '');
+    if (lang === 'fr' || !message) return message || t('err.generic');
+    for (const [pattern, key] of SERVER_MESSAGES) if (pattern.test(message)) return t(key);
+    return message;
+  }
+
+  /* Applique la langue à toute la page (textes, placeholders, libellés, titre). */
+  function applyLang(next, save) {
+    lang = normalizeLang(next);
+    if (save !== false) storageSet(localStorage, 'mx-lang', lang);
+    document.documentElement.setAttribute('lang', lang);
+    document.title = t('doc.title');
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) desc.setAttribute('content', t('doc.desc'));
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+    for (const el of document.querySelectorAll('[data-i18n-html]')) el.innerHTML = t(el.dataset.i18nHtml);
+    for (const el of document.querySelectorAll('[data-i18n-ph]')) el.setAttribute('placeholder', t(el.dataset.i18nPh));
+    for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+    for (const btn of document.querySelectorAll('.lang-btn')) {
+      btn.setAttribute('aria-pressed', btn.dataset.lang === lang ? 'true' : 'false');
+    }
+    // Libellés mis à jour par le script : on les réaffiche dans la nouvelle langue.
+    if (navPanel && menuToggle) setMenu(!navPanel.hidden);
+    if (pill && pillLabel) pillLabel.textContent = t(`state.${pill.dataset.state || 'idle'}`);
+    if (!busy && pairSubmitLabel) pairSubmitLabel.textContent = t('form.submit');
+    if (!loginBusy && loginSubmitLabel) loginSubmitLabel.textContent = t('gate.submit');
+    if (!newCodeBtn.disabled) newCodeBtn.textContent = t('code.new');
+    if (dialog && dialog.open && dialogTitle) dialogTitle.textContent = t(dialogBuy.hidden ? 'dialog.support' : 'dialog.buy');
+  }
 
   let currentView = null;
   let lastCode = null;
@@ -100,7 +322,7 @@
      peut renvoyer une chaîne, un objet { message } ou { error }. Jamais
      « [object Object] » dans la console. */
   function errorText(value, fallback) {
-    const text = 'La demande n\'a pas abouti. Réessaie dans un instant.';
+    const text = t('err.generic');
     const def = fallback || text;
     if (typeof value === 'string' && value.trim() && value !== '[object Object]') return value;
     if (value && typeof value === 'object') {
@@ -110,6 +332,19 @@
       }
     }
     return def;
+  }
+
+  /* Lit un corps JSON ; renvoie null si la réponse n'est pas du JSON (page
+     d'erreur du proxy, 404 texte de Vercel, 502…). */
+  async function readJson(res) {
+    try {
+      const type = String(res.headers.get('content-type') || '');
+      if (!type.includes('json')) return null;
+      const data = await res.json();
+      return data && typeof data === 'object' ? data : null;
+    } catch {
+      return null;
+    }
   }
 
   /* ── petits utilitaires d'interface ───────────────────────────────────── */
@@ -129,7 +364,7 @@
   function setBusy(value) {
     busy = value;
     pairSubmit.disabled = value;
-    pairSubmitLabel.textContent = value ? 'Envoi de la demande…' : 'Recevoir le code';
+    pairSubmitLabel.textContent = value ? t('form.busy') : t('form.submit');
   }
 
   function setAttempt(id) {
@@ -143,17 +378,17 @@
     clearInterval(cooldownTimer);
     let left = seconds;
     newCodeBtn.disabled = true;
-    newCodeBtn.textContent = `Nouveau code dans ${left} s`;
+    newCodeBtn.textContent = t('code.newIn', { n: left });
     cooldownTimer = setInterval(() => {
       left -= 1;
       if (left <= 0) {
         clearInterval(cooldownTimer);
         cooldownTimer = null;
         newCodeBtn.disabled = false;
-        newCodeBtn.textContent = 'Demander un nouveau code';
+        newCodeBtn.textContent = t('code.new');
         return;
       }
-      newCodeBtn.textContent = `Nouveau code dans ${left} s`;
+      newCodeBtn.textContent = t('code.newIn', { n: left });
     }, 1000);
   }
 
@@ -229,9 +464,9 @@
       storageSet(sessionStorage, 'mx-linked', '1');
       savedError = '';
       attempt = null;
-      toast('Appareil lié ✓');
+      toast(t('linked.toast'));
     } else if (attempt && attempt.state === 'error') {
-      savedError = attempt.error || 'Le jumelage a échoué. Réessaie dans un instant.';
+      savedError = attempt.error ? serverError(attempt.error) : t('linked.failed');
       setAttempt('');
       attempt = null;
     }
@@ -245,7 +480,7 @@
 
     const pillState = attempt ? (attempt.state === 'code' ? 'code' : 'starting') : linked ? 'connected' : 'idle';
     pill.dataset.state = pillState;
-    pillLabel.textContent = STATE_LABELS[pillState] || pillState;
+    pillLabel.textContent = t(`state.${pillState}`);
 
     const next = viewFor(attempt);
     showView(next, currentView);
@@ -258,7 +493,7 @@
     if (!navPanel || !menuToggle) return;
     navPanel.hidden = !open;
     menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    menuToggle.setAttribute('aria-label', open ? 'Fermer le menu' : 'Ouvrir le menu');
+    menuToggle.setAttribute('aria-label', open ? t('nav.menuClose') : t('nav.menuOpen'));
     menuToggle.classList.toggle('is-open', open);
   }
 
@@ -329,18 +564,18 @@
       const name = String(loginName.value || '').trim();
       const password = String(loginPassword.value || '');
       if (name.length < 3) {
-        showLoginError('Entre ton nom de compte (3 caractères minimum).');
+        showLoginError(t('login.shortName'));
         loginName.focus();
         return;
       }
       if (password.length < 6) {
-        showLoginError('Entre ton mot de passe (6 caractères minimum).');
+        showLoginError(t('login.shortPass'));
         loginPassword.focus();
         return;
       }
       loginBusy = true;
       loginSubmit.disabled = true;
-      loginSubmitLabel.textContent = 'Connexion…';
+      loginSubmitLabel.textContent = t('gate.submitting');
       showLoginError('');
       try {
         const res = await fetch('/api/auth/login', {
@@ -348,12 +583,17 @@
           headers: { 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify({ name, password }),
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
+        // Réponse non JSON (proxy absent, passerelle en panne…) : data vaut null.
+        const data = await readJson(res);
+        if (!res.ok || !data || !data.ok) {
           showLoginError(
             res.status === 401
-              ? 'Nom ou mot de passe incorrect.'
-              : errorText(data && data.error, 'Connexion impossible pour le moment.'),
+              ? t('login.bad')
+              : data
+                ? errorText(data.error, t('login.failed'))
+                : res.status >= 500 || res.status === 404
+                  ? t('err.server')
+                  : t('login.failed'),
           );
           loginPassword.select();
           return;
@@ -361,11 +601,11 @@
         loginPassword.value = '';
         showApp(data.user);
       } catch {
-        showLoginError('Serveur injoignable. Vérifie ta connexion puis réessaie.');
+        showLoginError(t('login.offline'));
       } finally {
         loginBusy = false;
         loginSubmit.disabled = false;
-        loginSubmitLabel.textContent = 'Entrer';
+        loginSubmitLabel.textContent = t('gate.submit');
       }
     });
   }
@@ -417,11 +657,11 @@
         }
       } else {
         pill.dataset.state = 'offline';
-        pillLabel.textContent = 'Serveur indisponible';
+        pillLabel.textContent = t('status.unavailable');
       }
     } catch {
       pill.dataset.state = 'offline';
-      pillLabel.textContent = 'Serveur injoignable';
+      pillLabel.textContent = t('status.offline');
     }
     schedule();
   }
@@ -449,15 +689,15 @@
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ number }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await readJson(res);
       if (res.status === 401) {
         setBusy(false);
         user = null;
-        showGate('Connexion requise : reconnecte-toi pour continuer.');
+        showGate(t('login.required'));
         return;
       }
-      if (!res.ok || !data.ok) {
-        failPair(data && data.error);
+      if (!res.ok || !data || !data.ok) {
+        failPair(data ? serverError(data.error) : res.status >= 500 || res.status === 404 ? t('err.server') : '');
         setBusy(false);
         schedule(900);
         return;
@@ -472,7 +712,7 @@
         render({ attempt: data.attempt });
       }
     } catch {
-      failPair('Impossible de joindre le serveur. Vérifie ta connexion puis réessaie.');
+      failPair(t('err.network'));
     } finally {
       setBusy(false);
       schedule(800);
@@ -483,7 +723,7 @@
     event.preventDefault();
     const digits = digitsOf(numberInput.value);
     if (digits.length < 8 || digits.length > 15) {
-      showFormError("Entre un numéro complet avec l'indicatif pays (8 à 15 chiffres, sans le +).");
+      showFormError(t('form.badNumber'));
       numberInput.focus();
       return;
     }
@@ -500,7 +740,7 @@
       storageSet(sessionStorage, 'mx-linked', '');
       setAttempt('');
       render({ attempt: null });
-      showFormError('Entre ton numéro pour demander un nouveau code.');
+      showFormError(t('form.noNumber'));
       numberInput.focus();
       return;
     }
@@ -522,12 +762,12 @@
   async function copyCode() {
     const text = lastCode;
     if (!text || text.includes('•')) {
-      toast("Aucun code à copier pour l'instant.");
+      toast(t('code.none'));
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
-      toast('Code copié');
+      toast(t('code.copied'));
       return;
     } catch {
       /* repli ci-dessous */
@@ -545,7 +785,7 @@
       ok = false;
     }
     helper.remove();
-    toast(ok ? 'Code copié' : 'Copie impossible — sélectionne le code à la main.');
+    toast(ok ? t('code.copied') : t('code.copyFail'));
   }
 
   copyBtn.addEventListener('click', copyCode);
@@ -557,12 +797,10 @@
   const dialogBuy = $('dialog-buy');
   const dialogSupport = $('dialog-support');
   const dialogClose = $('dialog-close');
-  const DIALOG_TITLES = { buy: '🛒 BUY FILE', support: 'Support' };
-
   function openDialog(kind) {
     if (!dialog || typeof dialog.showModal !== 'function') return;
     const key = kind === 'support' ? 'support' : 'buy';
-    dialogTitle.textContent = DIALOG_TITLES[key];
+    dialogTitle.textContent = t(`dialog.${key}`);
     dialogBuy.hidden = key !== 'buy';
     dialogSupport.hidden = key !== 'support';
     if (!dialog.open) dialog.showModal();
@@ -582,6 +820,21 @@
     // Clic sur le fond assombri (hors de la fiche) : on ferme.
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) closeDialog();
+    });
+  }
+
+  /* ── bouton FR / EN : le choix est mémorisé dans le navigateur ────────── */
+
+  for (const btn of document.querySelectorAll('.lang-btn')) {
+    btn.addEventListener('click', () => {
+      const next = normalizeLang(btn.dataset.lang);
+      if (next === lang) return;
+      // Les messages affichés étaient dans l'ancienne langue : on les efface.
+      savedError = '';
+      if (errBanner) errBanner.hidden = true;
+      showFormError('');
+      showLoginError('');
+      applyLang(next);
     });
   }
 
@@ -612,5 +865,6 @@
     }
   });
 
+  applyLang(lang, false);
   start();
 })();
