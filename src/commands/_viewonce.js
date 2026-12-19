@@ -41,6 +41,15 @@ async function openViewOnce(ctx, { quoted = null, caption = '👁️ Vue unique 
   if (!isVO) return false;
   const info = typeof lib.getViewOnceMedia === 'function' ? lib.getViewOnceMedia(q.raw) : null;
 
+  // La citation WhatsApp d'une vue unique perd ses clés (mediaKey, url…) :
+  // sans cache, le média n'est plus récupérable — inutile de tenter, le
+  // message serait « Cannot derive from empty media key ».
+  if (info && info.hasMediaKey === false) {
+    throw new Error(
+      'vue unique non gardée (message reçu avant le redéploiement, ou bot redémarré). Demande une nouvelle vue unique.',
+    );
+  }
+
   // 2. Téléchargement direct depuis la citation.
   try {
     const buffer = await ctx.download(q.wa);
@@ -87,14 +96,14 @@ function viewOnceCommand(name, aliases, desc) {
       try {
         opened = await openViewOnce(ctx);
       } catch (error) {
-        return ctx.reply(`❌ Impossible de récupérer le média : ${String(error.message || error).slice(0, 140)}`);
+        return ctx.reply(`❌ ${String(error.message || error).slice(0, 160)}`);
       }
       if (!opened) {
         // Citation sans contenu et rien en cache : le média n'est plus disponible.
         const expired = !ctx.quoted?.raw && Boolean(refId);
         return ctx.reply(
           expired
-            ? '❌ Média introuvable : la vue unique n\'a pas pu être gardée (message trop ancien ou bot redémarré).'
+            ? '❌ Vue unique non gardée (message reçu avant le redéploiement, ou bot redémarré). Demande une nouvelle vue unique.'
             : '❌ Ce message n\'est pas une vue unique.',
         );
       }

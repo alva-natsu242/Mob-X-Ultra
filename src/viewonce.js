@@ -60,6 +60,9 @@ async function downloadViewOnce(lib, sock, key, raw) {
     }
   }
   // Demande explicite de renvoi du média (le directPath d'origine a expiré).
+  // Impossible sans mediaKey : la citation d'une vue unique est souvent vidée
+  // de ses clés par WhatsApp (« Cannot derive from empty media key »).
+  if (info.hasMediaKey === false) return null;
   if (typeof sock?.updateMediaMessage === 'function' && info.content) {
     try {
       const updated = await sock.updateMediaMessage({ key, message: raw });

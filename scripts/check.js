@@ -706,7 +706,8 @@ async function main() {
       sent.length === 1 && Buffer.isBuffer(sent[0].content.image) && sent[0].content.image.toString() === 'PHOTO-VUE-UNIQUE',
       '.vv : citation avec média → photo envoyée en clair',
     );
-    // Citation sans média exploitable : la demande de renvoi (updateMediaMessage) est tentée.
+    // Citation vidée par WhatsApp (aucune mediaKey) et rien en cache : message
+    // clair, sans erreur technique « Cannot derive from empty media key ».
     let reuploadAsked = 0;
     bot.sock.updateMediaMessage = async () => {
       reuploadAsked += 1;
@@ -715,7 +716,7 @@ async function main() {
     sent.length = 0;
     await bot.handleMessage(
       {
-        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5VVRETRY' },
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5VVSANS' },
         message: {
           extendedTextMessage: {
             text: '.vv',
@@ -729,11 +730,61 @@ async function main() {
       },
       { selfChat: true },
     );
+    const noKeyText = sent.map((m) => m.content.text || '').join('\n');
+    assert(
+      sent.length === 1 && /vue unique non gardée/i.test(noKeyText) && !/empty media key/i.test(noKeyText) && reuploadAsked === 0,
+      '.vv : citation vidée (sans mediaKey) → message clair, pas de renvoi inutile',
+    );
+    // Citation avec mediaKey mais téléchargement direct impossible (url expirée) :
+    // la demande de renvoi (updateMediaMessage) est tentée puis la photo part.
+    waLib.downloadMediaMessage = async (wa) => {
+      if (wa.message?.imageMessage && !wa.message.imageMessage.url) throw new Error('No valid media URL');
+      return Buffer.from('PHOTO-VUE-UNIQUE');
+    };
+    sent.length = 0;
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5VVRETRY' },
+        message: {
+          extendedTextMessage: {
+            text: '.vv',
+            contextInfo: {
+              stanzaId: 'VO-SANS-URL',
+              participant: '242061112233@s.whatsapp.net',
+              quotedMessage: { imageMessage: { viewOnce: true, mediaKey: 'k', mimetype: 'image/jpeg' } },
+            },
+          },
+        },
+      },
+      { selfChat: true },
+    );
     assert(
       sent.length === 1 &&
         Buffer.isBuffer(sent[0].content.image) &&
-        sent[0].content.image.toString() === 'PHOTO-VUE-UNIQUE',
-      '.vv : citation vue unique sans média → renvoi demandé puis photo (ou cache)',
+        sent[0].content.image.toString() === 'PHOTO-VUE-UNIQUE' &&
+        reuploadAsked === 1,
+      '.vv : citation avec mediaKey mais sans url → renvoi demandé puis photo',
+    );
+    // .pair suit la langue du bot (.lang en → texte anglais).
+    sent.length = 0;
+    await bot.handleMessage(
+      { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5PAIREN' }, message: { conversation: '.lang en' } },
+      { selfChat: true },
+    );
+    sent.length = 0;
+    await bot.handleMessage(
+      { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5PAIREN2' }, message: { conversation: '.pair' } },
+      { selfChat: true },
+    );
+    const pairTitle = sent[0]?.content?.interactiveMessage?.title || '';
+    assert(
+      /Link your number/.test(pairTitle) && !/Jumelle/.test(pairTitle),
+      '.pair suit la langue du bot (.lang en → « Link your number… »)',
+    );
+    sent.length = 0;
+    await bot.handleMessage(
+      { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5PAIRFR' }, message: { conversation: '.lang fr' } },
+      { selfChat: true },
     );
     waLib.downloadMediaMessage = realDownload;
     waLib.isViewOnceMessage = realIsVO;

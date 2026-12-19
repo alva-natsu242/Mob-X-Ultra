@@ -1464,7 +1464,7 @@ class MobXBot extends EventEmitter {
     const context = quoteContext(sock, quoted);
     const interactive = {
       interactiveMessage: {
-        title: `🌐 *PAIR*\nJumelle ton numéro sur le site ${this.store.botName}.`,
+        title: translate(this.store.lang, 'pair.title', { botName: this.store.botName }),
         footer: this.store.botName,
         buttons: [
           {
@@ -1484,7 +1484,7 @@ class MobXBot extends EventEmitter {
     } catch (error) {
       this.logger?.warn?.('Bouton PAIR refusé, envoi du lien en texte :', error.message);
     }
-    const fallback = `🌐 *PAIR*\nJumelle ton numéro sur le site ${this.store.botName} :\n${url}`;
+    const fallback = translate(this.store.lang, 'pair.fallback', { botName: this.store.botName, url });
     return sock.sendMessage(chat, { text: fallback }, quoted ? { quoted } : undefined).then(remember);
   }
 
