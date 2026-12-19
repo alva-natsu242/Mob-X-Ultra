@@ -8,16 +8,22 @@
  * polling). Everything is in English, with HTML formatting and inline buttons.
  *
  *   1. The user sends /pair <number> to the bot in private.
- *   2. The bot asks the SessionManager for a code and sends it (ABCD-1234).
- *   3. It waits for the confirmation on the phone, then says "Device linked".
+ *   2. If site accounts are enabled (config.accountsFile), pairing is locked
+ *      until the user has logged in on the website (name + password) and
+ *      linked this chat with /login <name>. The bot detects the login by
+ *      itself and unlocks pairing for this chat.
+ *   3. The bot asks the SessionManager for a code and sends it (ABCD-1234).
+ *   4. It waits for the confirmation on the phone, then says "Device linked".
  *
  * Commands
- *   PUBLIC : /start (photo card) · /pair <number> · /runtime · /ping ·
- *            /writedev [message] · /help · /id · /cancel
+ *   PUBLIC : /start (photo card) · /login <name> · /pair <number> · /runtime ·
+ *            /ping · /writedev [message] · /help · /id · /cancel
  *   ADMIN  : /alive · /listpair · /delpair <number|all> · /stopbot ·
  *            /startbot · /xbug <message | number reason> ·
  *            /spamnumber <number> <count> <text> ·
- *            /broadcast <message> (everyone who started the bot)
+ *            /broadcast <message> (everyone who started the bot) ·
+ *            /adduser <name> <password> · /deluser <name> · /users ·
+ *            /linkuser <name> [telegram id]
  *   Admin commands only answer to the Telegram ids listed in
  *   TELEGRAM_ADMIN_IDS (config.telegramAdminIds). /id shows your own id.
  *
@@ -28,10 +34,13 @@
 const fs = require('fs');
 const path = require('path');
 const { config } = require('./config');
+const { normalizeName } = require('./accounts');
 
 const POLL_TIMEOUT = 25;
 const MAX_PAIR_MS = 120000;
 const PAIR_CHECK_MS = 1500;
+const LOGIN_CHECK_MS = 3000;
+const MAX_LOGIN_WAIT_MS = 15 * 60 * 1000;
 const MAX_BUG_REPORTS = 50;
 
 const RULE = '───────────────';
@@ -39,6 +48,7 @@ const RULE = '───────────────';
 /* Public commands shown in the Telegram command menu. */
 const PUBLIC_MENU = [
   { command: 'start', description: 'Open the control panel' },
+  { command: 'login', description: 'Link this chat to your site account (/login <name>)' },
   { command: 'pair', description: 'Link a WhatsApp number (ex. /pair 24206…)' },
   { command: 'runtime', description: 'Live uptime and session stats' },
   { command: 'ping', description: 'Quick latency check' },
@@ -58,6 +68,10 @@ const ADMIN_MENU = [
   { command: 'xbug', description: 'Bug report, or user report: /xbug <number> <reason>' },
   { command: 'spamnumber', description: 'Repeat a message to a number (max 10)' },
   { command: 'broadcast', description: 'Announce to everyone who started the bot' },
+  { command: 'adduser', description: 'Create a site account: /adduser <name> <password>' },
+  { command: 'deluser', description: 'Delete a site account: /deluser <name>' },
+  { command: 'users', description: 'List site accounts and their login status' },
+  { command: 'linkuser', description: 'Link an account to a Telegram chat: /linkuser <name> [id]' },
 ];
 
 const ADMIN_COMMANDS = new Set([
@@ -69,6 +83,10 @@ const ADMIN_COMMANDS = new Set([
   'xbug',
   'spamnumber',
   'broadcast',
+  'adduser',
+  'deluser',
+  'users',
+  'linkuser',
 ]);
 
 /* « /pair@MobXBot 242 06… » → { name: 'pair', mention: 'mobxbot', args: '242 06…' } */
@@ -140,7 +158,13 @@ function createTelegram({
   devUrl,
   photoPath,
   usersFile: usersFileOpt,
+  accounts = null,
 }) {
+  /* Comptes du site (nom + mot de passe). Présents en production : le jumelage
+     Telegram exige alors une connexion récente sur le site. Absents (tests ou
+     SITE sans comptes) : le jumelage reste ouvert comme avant. */
+  const auth = accounts || null;
+  const siteUrl = String(config.pairUrl || '').replace(/\/+$/, '');
   const doFetch = fetchImpl || globalThis.fetch;
   const base = `${apiBase}/bot${token}`;
   const admins = [...new Set(adminIds === undefined ? parseIdList(config.telegramAdminIds) : parseIdList([].concat(adminIds).join(',')))];
@@ -164,6 +188,8 @@ function createTelegram({
   const pending = new Map();
   /** Bug reports and user reports received through /xbug (newest first). */
   const bugReports = [];
+  /** Chats waiting for the user to log in on the site: chatId → { name, userId, timer, startedAt }. */
+  const loginWaiters = new Map();
   /** Private chats that started the bot (/start): /broadcast audience. */
   const botUsers = loadBotUsers();
   let botUsersDirty = false;
@@ -409,6 +435,11 @@ function createTelegram({
       );
       return;
     }
+    const access = accessFor(chatId, user && user.id);
+    if (!access.ok) {
+      await send(chatId, loginRequiredText(access.user));
+      return;
+    }
     cancelPending(chatId, true);
     let attempt;
     try {
@@ -422,6 +453,248 @@ function createTelegram({
       `⏳ <b>Generating a pairing code for <code>+${escapeHtml(digits)}</code>…</b>\n<i>This takes a few seconds.</i>`,
     );
     watch(chatId, attempt.id, digits, user);
+  }
+
+  /* ── site login lock (name + password on the website) ────────────────── */
+
+  /* A chat may pair only when it is linked to a site account whose owner has
+     logged in on the website recently (active session, last login < 30 min). */
+  function accessFor(chatId, userId) {
+    if (!auth) return { ok: true, user: null };
+    const id = String(userId === undefined || userId === null ? chatId : userId);
+    const linked = auth.userByTelegram(id);
+    if (linked && auth.isLoggedInRecently(linked.name)) return { ok: true, user: linked };
+    return { ok: false, user: linked || null };
+  }
+
+  function loginRequiredText(linked) {
+    const lines = [
+      '🔐 <b>Login required before pairing</b>',
+      RULE,
+      `1. Open the website: ${escapeHtml(siteUrl)}`,
+      '2. Log in with your <b>name</b> and <b>password</b> (no email, no Google account — the admin creates your access).',
+      '3. Back here, send <code>/login &lt;your name&gt;</code> to link this chat.',
+      'I detect your login by myself and unlock pairing for this chat.',
+    ];
+    if (linked) {
+      lines.push(
+        '',
+        `This chat is linked to account <b>${escapeHtml(linked.name)}</b> — log in again on the website to renew access.`,
+      );
+    } else {
+      lines.push('', 'No account yet? Ask the admin.');
+    }
+    return lines.join('\n');
+  }
+
+  function cancelLoginWait(chatId) {
+    const waiter = loginWaiters.get(chatId);
+    if (!waiter) return false;
+    clearTimeout(waiter.timer);
+    loginWaiters.delete(chatId);
+    return true;
+  }
+
+  function watchLogin(chatId, userId, accountName) {
+    cancelLoginWait(chatId);
+    const waiter = { name: accountName, userId: String(userId), startedAt: Date.now(), timer: null };
+    loginWaiters.set(chatId, waiter);
+
+    const tick = async () => {
+      if (loginWaiters.get(chatId) !== waiter) return;
+      const account = auth.get(accountName);
+      if (!account) {
+        loginWaiters.delete(chatId);
+        await send(chatId, `⌛ <b>Account « ${escapeHtml(accountName)} » no longer exists.</b> Ask the admin.`);
+        return;
+      }
+      if (auth.isLoggedInRecently(accountName)) {
+        loginWaiters.delete(chatId);
+        const res = auth.linkTelegram(accountName, waiter.userId);
+        if (!res.ok) {
+          await send(chatId, `❌ <b>Could not link this chat</b>\n${escapeHtml(res.error || 'Unknown error.')}`);
+          return;
+        }
+        await send(
+          chatId,
+          [
+            '✅ <b>Login detected!</b>',
+            RULE,
+            `This chat is now linked to account <b>${escapeHtml(accountName)}</b>.`,
+            '',
+            'Send <code>/pair &lt;number&gt;</code> (country code, no « + ») to link your WhatsApp number.',
+          ].join('\n'),
+        );
+        return;
+      }
+      if (Date.now() - waiter.startedAt > MAX_LOGIN_WAIT_MS) {
+        loginWaiters.delete(chatId);
+        await send(
+          chatId,
+          `⌛ <b>Still no login detected.</b>\nOpen ${escapeHtml(siteUrl)}, log in, then send <code>/login ${escapeHtml(accountName)}</code> again.`,
+        );
+        return;
+      }
+      waiter.timer = setTimeout(tick, LOGIN_CHECK_MS);
+      if (typeof waiter.timer.unref === 'function') waiter.timer.unref();
+    };
+
+    waiter.timer = setTimeout(tick, LOGIN_CHECK_MS);
+    if (typeof waiter.timer.unref === 'function') waiter.timer.unref();
+  }
+
+  async function loginStart(chatId, userId, rawName) {
+    if (!auth) {
+      await send(chatId, '🔓 No site account needed here — send <code>/pair 24206…</code> to link your number.');
+      return;
+    }
+    const accountName = normalizeName(rawName);
+    if (!accountName) {
+      await send(
+        chatId,
+        [
+          '🔐 <b>Site login</b>',
+          'Log in on the website first, then send <code>/login &lt;your name&gt;</code>.',
+          `Website: ${escapeHtml(siteUrl)}`,
+        ].join('\n'),
+      );
+      return;
+    }
+    const account = auth.get(accountName);
+    if (!account) {
+      await send(
+        chatId,
+        `❌ <b>Account not found</b>\nNo site account named « ${escapeHtml(accountName)} ». Ask the admin to create it, then log in on ${escapeHtml(siteUrl)}.`,
+      );
+      return;
+    }
+    const id = String(userId === undefined || userId === null ? chatId : userId);
+    if (account.telegramId && String(account.telegramId) !== id) {
+      await send(
+        chatId,
+        `⚠️ <b>Account already linked</b>\n« ${escapeHtml(accountName)} » is linked to another Telegram chat. Ask the admin to unlink it first.`,
+      );
+      return;
+    }
+    const other = auth.userByTelegram(id);
+    if (other && other.name !== accountName) {
+      await send(
+        chatId,
+        `⚠️ <b>This chat is already linked</b> to account « ${escapeHtml(other.name)} ».`,
+      );
+      return;
+    }
+    if (auth.isLoggedInRecently(accountName)) {
+      const res = auth.linkTelegram(accountName, id);
+      if (!res.ok) {
+        await send(chatId, `❌ <b>Could not link this chat</b>\n${escapeHtml(res.error || 'Unknown error.')}`);
+        return;
+      }
+      await send(
+        chatId,
+        [
+          '✅ <b>Login detected!</b>',
+          RULE,
+          `This chat is linked to account <b>${escapeHtml(accountName)}</b>.`,
+          '',
+          'Send <code>/pair &lt;number&gt;</code> (country code, no « + ») to link your WhatsApp number.',
+        ].join('\n'),
+      );
+      return;
+    }
+    watchLogin(chatId, id, accountName);
+    await send(
+      chatId,
+      [
+        '⏳ <b>Waiting for your login on the website…</b>',
+        RULE,
+        `1. Open ${escapeHtml(siteUrl)}`,
+        `2. Log in with <b>${escapeHtml(accountName)}</b> and your password.`,
+        '3. Stay here: I check every few seconds and unlock <code>/pair</code> as soon as your login is detected.',
+      ].join('\n'),
+    );
+  }
+
+  /* ── admin: site accounts ────────────────────────────────────────────── */
+
+  async function addUser(chatId, args) {
+    if (!auth) {
+      await send(chatId, 'Site accounts are not enabled on this server.');
+      return;
+    }
+    const text = String(args || '').trim();
+    const match = text.match(/^(\S+)\s+(.+)$/);
+    if (!match) {
+      await send(chatId, 'Usage: <code>/adduser &lt;name&gt; &lt;password&gt;</code> (name 3–24 chars, password 6+ chars).');
+      return;
+    }
+    const res = auth.create(match[1], match[2]);
+    if (!res.ok) {
+      await send(chatId, `❌ <b>Account not created</b>\n${escapeHtml(res.error)}`);
+      return;
+    }
+    await send(
+      chatId,
+      `✅ <b>Account created</b>\n▸ <b>Name</b> · <code>${escapeHtml(res.user.name)}</code>\nThe user can now log in on ${escapeHtml(siteUrl)} and send <code>/login ${escapeHtml(res.user.name)}</code> here.`,
+    );
+  }
+
+  async function delUser(chatId, args) {
+    if (!auth) {
+      await send(chatId, 'Site accounts are not enabled on this server.');
+      return;
+    }
+    const name = normalizeName(String(args || '').trim().split(/\s+/)[0]);
+    if (!name) {
+      await send(chatId, 'Usage: <code>/deluser &lt;name&gt;</code>');
+      return;
+    }
+    const removed = auth.remove(name);
+    await send(chatId, removed ? `🗑️ Account « ${escapeHtml(name)} » deleted.` : `❔ No account named « ${escapeHtml(name)} ».`);
+  }
+
+  async function listUsers(chatId) {
+    if (!auth) {
+      await send(chatId, 'Site accounts are not enabled on this server.');
+      return;
+    }
+    const users = auth.list();
+    if (!users.length) {
+      await send(chatId, '👥 <b>No site account yet.</b>\nCreate one with <code>/adduser &lt;name&gt; &lt;password&gt;</code>.');
+      return;
+    }
+    const lines = ['👥 <b>SITE ACCOUNTS</b>', RULE];
+    for (const user of users) {
+      const online = auth.isLoggedInRecently(user.name);
+      const account = auth.get(user.name);
+      const tg = account && account.telegramId ? ` · TG <code>${escapeHtml(account.telegramId)}</code>` : ' · no Telegram';
+      lines.push(`▸ <b>${escapeHtml(user.name)}</b> · ${online ? '🟢 logged in on site' : '⚪ offline'}${tg}`);
+    }
+    lines.push('', '<i>Pairing on Telegram is unlocked only while the account is logged in on the website (30 min).</i>');
+    await send(chatId, lines.join('\n'));
+  }
+
+  async function linkUser(chatId, args) {
+    if (!auth) {
+      await send(chatId, 'Site accounts are not enabled on this server.');
+      return;
+    }
+    const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+    const name = normalizeName(parts[0]);
+    const target = parts[1] ? String(parts[1]).replace(/[^0-9]/g, '') : String(chatId);
+    if (!name) {
+      await send(chatId, 'Usage: <code>/linkuser &lt;name&gt; [telegram id]</code> (defaults to this chat).');
+      return;
+    }
+    const res = auth.linkTelegram(name, target);
+    if (!res.ok) {
+      await send(chatId, `❌ <b>Not linked</b>\n${escapeHtml(res.error)}`);
+      return;
+    }
+    await send(
+      chatId,
+      `🔗 Account <b>${escapeHtml(res.user.name)}</b> is linked to Telegram <code>${escapeHtml(target)}</code>.\nThe chat can pair once the account has logged in on ${escapeHtml(siteUrl)}.`,
+    );
   }
 
   /* ── cards and command replies ───────────────────────────────────────── */
@@ -461,7 +734,8 @@ function createTelegram({
       RULE,
       '',
       '<b>🌍 PUBLIC</b>',
-      '/pair <code>&lt;number&gt;</code> — Link a WhatsApp number',
+      '/login <code>&lt;name&gt;</code> — Link this chat to your site account (needed before pairing)',
+      '/pair <code>&lt;number&gt;</code> — Link a WhatsApp number (after logging in on the site)',
       '/runtime — Live uptime &amp; session stats',
       '/ping — Quick latency check',
       '/writedev <code>[message]</code> — Message the developer',
@@ -481,6 +755,10 @@ function createTelegram({
         '/xbug <code>&lt;message&gt;</code> — Bug report, or <code>/xbug &lt;number&gt; &lt;reason&gt;</code> to log a user report',
         '/spamnumber <code>&lt;number&gt; &lt;count&gt; &lt;message&gt;</code> — Repeat a message (max 10)',
         '/broadcast <code>&lt;message&gt;</code> — Announce to everyone who started the bot',
+        '/adduser <code>&lt;name&gt; &lt;password&gt;</code> — Create a site account',
+        '/deluser <code>&lt;name&gt;</code> — Delete a site account',
+        '/users — Site accounts, login status and linked Telegram',
+        '/linkuser <code>&lt;name&gt; [telegram id]</code> — Link an account to a chat',
       );
     }
     return lines.join('\n');
@@ -506,8 +784,13 @@ function createTelegram({
     const caption = startCaption(from);
     const markup = panelKeyboard();
     const photo = await sendPhoto(chatId, caption, { reply_markup: markup });
-    if (photo) return photo;
-    return send(chatId, caption, { reply_markup: markup });
+    const result = photo ? photo : await send(chatId, caption, { reply_markup: markup });
+    // Site accounts on: remind the user to log in on the website before pairing.
+    if (isPrivate && auth) {
+      const access = accessFor(chatId, from && from.id);
+      if (!access.ok) await send(chatId, loginRequiredText(access.user));
+    }
+    return result;
   }
 
   async function runtimeCard(chatId) {
@@ -885,6 +1168,12 @@ function createTelegram({
     }
 
     if (data === 'howto') {
+      const access = accessFor(chatId, userId);
+      if (!access.ok) {
+        await answerCallback(cb.id, 'Login required');
+        await send(chatId, loginRequiredText(access.user));
+        return;
+      }
       await answerCallback(cb.id, 'Pairing steps');
       await send(
         chatId,
@@ -993,6 +1282,16 @@ function createTelegram({
       return;
     }
 
+    // Link this chat to a site account (login is checked on the website).
+    if (name === 'login') {
+      if (!isPrivate) {
+        await send(chatId, '🔒 <b>Private chat only</b>\nOpen a private chat with me to link your account.');
+        return;
+      }
+      await loginStart(chatId, userId, cmd.args);
+      return;
+    }
+
     // Pairing codes are personal: private chat only.
     if (name === 'pair' || name === 'cancel') {
       if (!isPrivate) {
@@ -1025,6 +1324,10 @@ function createTelegram({
       if (name === 'xbug') return reportBug(chatId, userId, cmd.args);
       if (name === 'spamnumber') return spamNumber(chatId, cmd.args);
       if (name === 'broadcast') return broadcast(chatId, cmd.args);
+      if (name === 'adduser') return addUser(chatId, cmd.args);
+      if (name === 'deluser') return delUser(chatId, cmd.args);
+      if (name === 'users') return listUsers(chatId);
+      if (name === 'linkuser') return linkUser(chatId, cmd.args);
     }
 
     await send(chatId, '🤔 <b>Unknown command</b>\nType /help to see everything I can do.');
@@ -1108,6 +1411,7 @@ function createTelegram({
   function stop() {
     stopped = true;
     for (const chatId of [...pending.keys()]) cancelPending(chatId, true);
+    for (const chatId of [...loginWaiters.keys()]) cancelLoginWait(chatId);
     if (pollAbort) pollAbort.abort();
   }
 

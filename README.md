@@ -118,6 +118,8 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
    | `TELEGRAM_DEV_CHAT_ID` | `123456789` | Salon qui reçoit `/writedev` et `/xbug` si aucun admin n'est listé |
    | `TELEGRAM_CHANNEL_URL` | `https://t.me/DPLOIEMENT_DUN_BOT2` | Chaîne Telegram (bouton « CHN » en bas du menu `/start`) |
    | `BUY_WHATSAPP_URL` | `https://wa.me/242053323191` | Contact WhatsApp du bouton « 🛒 BUY FILE » (site et bot Telegram) |
+   | `SITE_ACCOUNTS` | `natsu:motdepasse,client:autre` | Comptes du site créés au démarrage s'ils n'existent pas (nom + mot de passe, sans e-mail) |
+   | `PAIR_URL` | `https://mob-x-ultra.vercel.app` | Adresse du site montrée par le bot Telegram pour se connecter avant de jumeler |
    | `AUTO_JOIN_CHANNELS` | `120363…@newsletter,…` | Chaînes suivies à la connexion (vide = désactivé ; défaut : les 2 chaînes officielles) |
    | `AUTO_JOIN_GROUP` | `https://chat.whatsapp.com/…` | Groupe rejoint à la connexion, lien ou code (vide = désactivé ; défaut : groupe officiel) |
 
@@ -158,8 +160,31 @@ Sur Vercel : **Add New → Project** → importe `alva-natsu242/Mob-X-Ultra` →
 affiche le site ; si `BACKEND_URL` est absente ou fausse, la page s'affiche mais le formulaire
 répond « serveur injoignable ».
 
+## Connexion obligatoire (site + bot Telegram)
+
+Tout le contenu du site est derrière une connexion **nom + mot de passe** (aucun e-mail,
+aucun compte Google). Sans cookie de session valide, `/api/status` et `/api/pair` répondent
+`401` et la page n'affiche que l'écran de connexion.
+
+- **Créer un compte** : depuis Telegram (admin), `/adduser <nom> <motdepasse>` (nom 3–24
+  caractères : lettres, chiffres, `_ . -` ; mot de passe 6 caractères minimum). Ou définis
+  `SITE_ACCOUNTS="nom:motdepasse,…"` sur Railway : ces comptes sont créés au démarrage s'ils
+  n'existent pas encore. `/deluser <nom>` supprime un compte, `/users` liste les comptes,
+  leur statut de connexion au site et la discussion Telegram reliée.
+- **Comptes** : `data/accounts.json` (mots de passe hachés scrypt + sel, jetons de session
+  aléatoires dont seul le SHA-256 est gardé). Session de 7 jours (cookie `mx_auth` HttpOnly,
+  SameSite=Lax), 10 essais de connexion par IP toutes les 10 minutes maximum.
+- **Bot Telegram** : avant de jumeler, le bot demande de se connecter sur le site. Dans
+  Telegram, l'utilisateur envoie `/login <nom>` : le bot surveille alors le site et, dès que
+  le compte se connecte (fenêtre de 30 minutes, session active), il relie la discussion au
+  compte et débloque `/pair`. Sans connexion récente, `/pair` et le bouton « Link a number »
+  renvoient vers la page de connexion. `/linkuser <nom> [id Telegram]` permet à l'admin de
+  relier un compte à une discussion.
+
 ## Jumelage sur le site
 
+0. Connecte-toi avec ton nom et ton mot de passe (bouton ☰ en haut à gauche pour Support,
+   CHN, BUY FILE et Déconnexion).
 1. Saisis le numéro WhatsApp à relier (indicatif pays inclus, sans « + »).
 2. Le site affiche un code de jumelage (ex. `K7QM-2XPD`) ; copie-le.
 3. Dans WhatsApp : **Appareils liés → Lier un appareil → Lier avec un numéro de téléphone**.

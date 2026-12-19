@@ -5,8 +5,11 @@
 
 :root {
   --white: #ffffff;
-  --paper: #f5f8ff;
-  --paper-2: #eef4ff;
+  --bg: #dde5f3;
+  --bg-mid: #e6ecf7;
+  --bg-deep: #d3ddee;
+  --paper: #eef2fb;
+  --paper-2: #e4ebf8;
   --ink: #0a1740;
   --ink-soft: #34456e;
   --muted: #62729a;
@@ -51,13 +54,15 @@ body {
   font-size: 16px;
   line-height: 1.5;
   color: var(--ink);
-  background-color: var(--white);
+  background-color: var(--bg);
   background-image:
-    radial-gradient(64rem 34rem at 90% -12%, rgba(77, 151, 255, 0.22), transparent 62%),
-    radial-gradient(50rem 30rem at -12% 18%, rgba(18, 64, 214, 0.1), transparent 60%),
-    radial-gradient(rgba(18, 64, 214, 0.06) 1px, transparent 1px),
-    linear-gradient(180deg, #ffffff 0%, #f6f9ff 58%, #ffffff 100%);
-  background-size: auto, auto, 24px 24px, auto;
+    radial-gradient(64rem 34rem at 90% -12%, rgba(77, 151, 255, 0.3), transparent 62%),
+    radial-gradient(52rem 32rem at -12% 18%, rgba(18, 64, 214, 0.2), transparent 62%),
+    radial-gradient(46rem 30rem at 50% 112%, rgba(47, 123, 255, 0.18), transparent 64%),
+    radial-gradient(rgba(18, 64, 214, 0.1) 1px, transparent 1px),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg-mid) 46%, var(--bg-deep) 100%);
+  background-size: auto, auto, auto, 24px 24px, auto;
+  background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -112,10 +117,103 @@ svg {
   justify-content: space-between;
   gap: 14px;
   padding: 14px 0;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(221, 229, 243, 0.82);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid rgba(191, 208, 245, 0.7);
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.menu-toggle {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--line-strong);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 8px 18px -12px rgba(10, 23, 64, 0.45);
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.menu-toggle span {
+  display: block;
+  width: 18px;
+  height: 2.2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.menu-toggle:hover {
+  border-color: var(--sky);
+  color: var(--blue);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 22px -12px rgba(18, 64, 214, 0.55);
+}
+
+.menu-toggle.is-open {
+  background: var(--blue);
+  border-color: transparent;
+  color: #fff;
+}
+
+.menu-toggle.is-open span:nth-child(1) {
+  transform: translateY(7.2px) rotate(45deg);
+}
+
+.menu-toggle.is-open span:nth-child(2) {
+  opacity: 0;
+}
+
+.menu-toggle.is-open span:nth-child(3) {
+  transform: translateY(-7.2px) rotate(-45deg);
+}
+
+/* Compte connecté, à droite de la barre. */
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  max-width: min(46vw, 260px);
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.who b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.who-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(15, 143, 85, 0.18);
 }
 
 .brand {
@@ -156,12 +254,78 @@ svg {
   white-space: nowrap;
 }
 
+/* Panneau déroulant du menu ☰ : les boutons du site sont cachés tant qu'on
+   n'a pas cliqué sur les trois traits. */
 .nav {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 236px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  box-shadow: 0 28px 54px -26px rgba(10, 23, 64, 0.5), 0 2px 8px rgba(10, 23, 64, 0.08);
+  animation: menu-pop 0.16s ease both;
+}
+
+.nav .nav-btn {
+  width: 100%;
+  height: 42px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border-color: transparent;
+  font-size: 0.9rem;
+}
+
+.nav .nav-btn:hover {
+  transform: none;
+  background: var(--sky-soft);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.nav .nav-buy {
+  justify-content: center;
+  margin-top: 4px;
+  padding: 0 14px;
+}
+
+.nav .nav-buy:hover {
+  background: var(--grad);
+  color: #fff;
+  filter: brightness(1.06);
+}
+
+.nav .nav-logout {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  color: var(--red);
+}
+
+.nav .nav-logout:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+@keyframes menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .nav-btn {
@@ -216,6 +380,95 @@ svg {
   border-color: transparent;
   filter: brightness(1.06);
   box-shadow: 0 16px 26px -10px rgba(18, 64, 214, 0.7);
+}
+
+/* ── Écran de connexion (nom + mot de passe, sans e-mail ni Google) ──── */
+
+.gate {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: clamp(30px, 7vw, 84px) 0;
+}
+
+.gate-card {
+  width: min(100%, 430px);
+  padding: clamp(24px, 4.2vw, 36px);
+  border-radius: 26px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  box-shadow: 0 34px 64px -32px rgba(10, 23, 64, 0.55), 0 2px 6px rgba(10, 23, 64, 0.06);
+  animation: rise 0.5s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
+.gate-kicker {
+  margin-bottom: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--blue);
+}
+
+.gate-card h2 {
+  font-family: var(--font-title);
+  font-size: clamp(1.7rem, 4vw, 2.1rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+.gate-lede {
+  margin: 10px 0 22px;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.gate-field {
+  margin-bottom: 16px;
+}
+
+.gate-field input {
+  width: 100%;
+  height: 50px;
+  padding: 0 15px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--paper);
+  font-size: 1rem;
+  color: var(--ink);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.gate-field input::placeholder {
+  color: #8d9cc0;
+}
+
+.gate-field input:focus {
+  outline: none;
+  border-color: var(--blue);
+  background: var(--white);
+  box-shadow: 0 0 0 4px rgba(77, 151, 255, 0.22);
+}
+
+.gate .form-error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--red-line);
+  background: var(--red-soft);
+  color: #a3142e;
+  font-size: 0.86rem;
+}
+
+.gate .btn-block {
+  margin-top: 6px;
+}
+
+.gate .fineprint {
+  margin-top: 18px;
+  text-align: center;
 }
 
 /* ── Mise en page : intro à gauche, console à droite ─────────────────── */
@@ -1379,28 +1632,22 @@ dialog.sheet::backdrop {
 
 @media (max-width: 760px) {
   .topbar {
-    position: static;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-    padding: 14px 0 12px;
+    gap: 10px;
+    padding: 10px 0;
   }
 
-  .brand {
-    align-self: flex-start;
+  .topbar-left {
+    gap: 9px;
   }
 
-  .nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    width: 100%;
+  .brand-word {
+    font-size: 1.05rem;
   }
 
-  .nav-btn {
-    height: 42px;
+  .who {
+    height: 34px;
     padding: 0 10px;
-    font-size: 0.86rem;
+    max-width: 40vw;
   }
 
   .layout {
@@ -1431,6 +1678,19 @@ dialog.sheet::backdrop {
 }
 
 @media (max-width: 560px) {
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-word {
+    font-size: 0.98rem;
+  }
+
+  .gate-card {
+    border-radius: 22px;
+  }
+
   .emblem {
     width: 148px;
     height: 148px;

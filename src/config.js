@@ -104,6 +104,16 @@ const config = {
   // Contact WhatsApp affiché par le bouton « BUY FILE » (site + bot Telegram).
   buyWhatsAppUrl: (process.env.BUY_WHATSAPP_URL || 'https://wa.me/242053323191').trim(),
 
+  // ── Comptes du site (nom + mot de passe, sans e-mail) ────────────────────
+  // Comptes importés au démarrage s'ils n'existent pas encore :
+  // SITE_ACCOUNTS="natsu:motdepasse,client:autre". Ensuite l'admin gère les
+  // comptes depuis Telegram (/adduser, /deluser, /users).
+  siteAccounts: String(process.env.SITE_ACCOUNTS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter((value) => value.indexOf(':') > 0),
+  accountsFile: path.join(process.env.DATA_DIR || path.join(ROOT, 'data'), 'accounts.json'),
+
   // ── Menu (en-tête) et bouton de jumelage ─────────────────────────────────
   // Nom affiché après « Owner : » dans le menu (OWNER_NAME, défaut natsu).
   ownerName: (process.env.OWNER_NAME || 'natsu').trim() || 'natsu',

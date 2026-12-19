@@ -15,11 +15,16 @@ const { Logger } = require('./src/logger');
 const { SessionManager } = require('./src/sessions');
 const { createServer } = require('./src/web/server');
 const { createTelegram } = require('./src/telegram');
+const { Accounts } = require('./src/accounts');
 
 const logger = new Logger();
 const manager = new SessionManager({ logger });
+// Comptes du site (nom + mot de passe), partagés entre le site et le bot
+// Telegram : Telegram n'autorise le jumelage qu'après connexion sur le site.
+const accounts = new Accounts({ file: config.accountsFile, bootstrap: config.siteAccounts, logger });
 const telegram = createTelegram({
   manager,
+  accounts,
   logger,
   token: config.telegramToken,
   botUrl: config.telegramBotUrl,
@@ -43,7 +48,7 @@ function banner(port) {
 }
 
 function listen(port, { primary = false } = {}) {
-  const server = createServer({ manager, logger });
+  const server = createServer({ manager, accounts, logger });
 
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {

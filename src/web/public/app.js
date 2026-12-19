@@ -33,6 +33,20 @@
 
   const toastEl = $('toast');
   const homeBtn = $('btn-home');
+
+  const gate = $('gate');
+  const app = $('app');
+  const loginForm = $('login-form');
+  const loginName = $('login-name');
+  const loginPassword = $('login-password');
+  const loginError = $('login-error');
+  const loginSubmit = $('login-submit');
+  const loginSubmitLabel = $('login-submit-label');
+  const whoName = $('who-name');
+  const who = $('who');
+  const menuToggle = $('menu-toggle');
+  const navPanel = $('nav-panel');
+  const logoutBtn = $('logout-btn');
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scrollBehavior = reduceMotion ? 'auto' : 'smooth';
 
@@ -50,6 +64,9 @@
   let busy = false;
   let cooldownTimer = null;
   let toastTimer = null;
+  // Compte connecté (nom + mot de passe) ; null tant que la porte est fermée.
+  let user = null;
+  let authChecked = false;
   // Tentative de jumelage suivie (gardée dans le navigateur pour retrouver le
   // code après un rechargement de la page).
   let attemptId = storageGet(localStorage, 'mx-attempt');
@@ -78,6 +95,22 @@
   }
 
   const digitsOf = (value) => String(value || '').replace(/\D/g, '');
+
+  /* Toute erreur affichée doit être un texte lisible : le serveur ou le proxy
+     peut renvoyer une chaîne, un objet { message } ou { error }. Jamais
+     « [object Object] » dans la console. */
+  function errorText(value, fallback) {
+    const text = 'La demande n\'a pas abouti. Réessaie dans un instant.';
+    const def = fallback || text;
+    if (typeof value === 'string' && value.trim() && value !== '[object Object]') return value;
+    if (value && typeof value === 'object') {
+      for (const key of ['error', 'message', 'detail']) {
+        const nested = errorText(value[key], '');
+        if (nested) return nested;
+      }
+    }
+    return def;
+  }
 
   /* ── petits utilitaires d'interface ───────────────────────────────────── */
 
@@ -219,6 +252,140 @@
     if (next === 'code') updateCode(attempt?.code);
   }
 
+  /* ── menu ☰ (Accueil, Support, CHN, BUY FILE, Déconnexion) ───────────── */
+
+  function setMenu(open) {
+    if (!navPanel || !menuToggle) return;
+    navPanel.hidden = !open;
+    menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    menuToggle.setAttribute('aria-label', open ? 'Fermer le menu' : 'Ouvrir le menu');
+    menuToggle.classList.toggle('is-open', open);
+  }
+
+  if (menuToggle && navPanel) {
+    menuToggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setMenu(navPanel.hidden);
+    });
+    navPanel.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('button, a') : null;
+      if (target) setMenu(false);
+    });
+    document.addEventListener('click', (event) => {
+      if (navPanel.hidden) return;
+      if (event.target instanceof Node && (navPanel.contains(event.target) || menuToggle.contains(event.target))) return;
+      setMenu(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !navPanel.hidden) {
+        setMenu(false);
+        menuToggle.focus();
+      }
+    });
+  }
+
+  /* ── connexion obligatoire (nom + mot de passe, sans e-mail ni Google) ── */
+
+  function showLoginError(message) {
+    const text = message ? errorText(message, '') : '';
+    loginError.textContent = text;
+    loginError.hidden = !text;
+  }
+
+  function showGate(message) {
+    clearTimeout(pollTimer);
+    clearInterval(cooldownTimer);
+    cooldownTimer = null;
+    closeDialog();
+    setMenu(false);
+    if (app) app.hidden = true;
+    if (who) who.hidden = true;
+    if (menuToggle) menuToggle.hidden = true;
+    if (gate) gate.hidden = false;
+    currentView = null;
+    showLoginError(message || '');
+    if (loginPassword) loginPassword.value = '';
+    if (loginName && !loginName.value) loginName.focus({ preventScroll: true });
+  }
+
+  function showApp(user) {
+    const name = user && user.name ? String(user.name) : '';
+    if (gate) gate.hidden = true;
+    if (app) app.hidden = false;
+    if (who) who.hidden = !name;
+    if (whoName) whoName.textContent = name;
+    if (menuToggle) menuToggle.hidden = false;
+    showLoginError('');
+    currentView = null;
+    poll();
+  }
+
+  let loginBusy = false;
+
+  if (loginForm) {
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (loginBusy) return;
+      const name = String(loginName.value || '').trim();
+      const password = String(loginPassword.value || '');
+      if (name.length < 3) {
+        showLoginError('Entre ton nom de compte (3 caractères minimum).');
+        loginName.focus();
+        return;
+      }
+      if (password.length < 6) {
+        showLoginError('Entre ton mot de passe (6 caractères minimum).');
+        loginPassword.focus();
+        return;
+      }
+      loginBusy = true;
+      loginSubmit.disabled = true;
+      loginSubmitLabel.textContent = 'Connexion…';
+      showLoginError('');
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ name, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showLoginError(
+            res.status === 401
+              ? 'Nom ou mot de passe incorrect.'
+              : errorText(data && data.error, 'Connexion impossible pour le moment.'),
+          );
+          loginPassword.select();
+          return;
+        }
+        loginPassword.value = '';
+        showApp(data.user);
+      } catch {
+        showLoginError('Serveur injoignable. Vérifie ta connexion puis réessaie.');
+      } finally {
+        loginBusy = false;
+        loginSubmit.disabled = false;
+        loginSubmitLabel.textContent = 'Entrer';
+      }
+    });
+  }
+
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      setMenu(false);
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', headers: { accept: 'application/json' } });
+      } catch {
+        /* le cookie est effacé par le serveur ; on revient à la porte quand même */
+      }
+      linked = false;
+      storageSet(sessionStorage, 'mx-linked', '');
+      savedError = '';
+      user = null;
+      showGate();
+    });
+  }
+
   /* ── interrogation de l'état ──────────────────────────────────────────── */
 
   function schedule(delay) {
@@ -234,9 +401,23 @@
         headers: { accept: 'application/json' },
         cache: 'no-store',
       });
+      if (res.status === 401) {
+        user = null;
+        showGate();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
-        if (data && data.ok) render(data.status);
+        if (data && data.ok) {
+          if (data.user && data.user.name) {
+            user = data.user;
+            if (whoName) whoName.textContent = String(data.user.name);
+          }
+          render(data.status);
+        }
+      } else {
+        pill.dataset.state = 'offline';
+        pillLabel.textContent = 'Serveur indisponible';
       }
     } catch {
       pill.dataset.state = 'offline';
@@ -248,10 +429,11 @@
   /* ── demande de code ──────────────────────────────────────────────────── */
 
   function failPair(message) {
-    if (currentView === 'form') showFormError(message);
+    const text = errorText(message, '');
+    if (currentView === 'form') showFormError(text);
     else {
-      savedError = message;
-      errText.textContent = message;
+      savedError = text;
+      errText.textContent = text;
       errBanner.hidden = false;
     }
   }
@@ -268,8 +450,14 @@
         body: JSON.stringify({ number }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setBusy(false);
+        user = null;
+        showGate('Connexion requise : reconnecte-toi pour continuer.');
+        return;
+      }
       if (!res.ok || !data.ok) {
-        failPair(data.error || "La demande n'a pas abouti. Réessaie dans un instant.");
+        failPair(data && data.error);
         setBusy(false);
         schedule(900);
         return;
@@ -397,14 +585,32 @@
     });
   }
 
-  /* ── démarrage ────────────────────────────────────────────────────────── */
+  /* ── démarrage : connexion obligatoire avant tout contenu ─────────────── */
 
-  numberInput.value = localNumber;
+  async function start() {
+    numberInput.value = localNumber;
+    try {
+      const res = await fetch('/api/auth/me', { headers: { accept: 'application/json' }, cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      authChecked = true;
+      if (res.ok && data && data.ok && data.user) {
+        user = data.user;
+        showApp(user);
+        return;
+      }
+    } catch {
+      authChecked = true;
+    }
+    showGate();
+  }
+
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && currentView !== null) {
+    if (document.hidden || !authChecked) return;
+    if (user && !app.hidden && currentView !== null) {
       clearTimeout(pollTimer);
       poll();
     }
   });
-  poll();
+
+  start();
 })();

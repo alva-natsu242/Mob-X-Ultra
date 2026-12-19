@@ -685,8 +685,58 @@ async function main() {
     'style : logos animés (marque, emblème, orbites, bandeau) et respect de prefers-reduced-motion',
   );
   assert(
-    /\.nav\s*\{[\s\S]*?grid-template-columns: repeat\(2/.test(css) && /\.layout\s*\{[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/.test(css),
-    'style : responsive (barre du haut en grille sur mobile, une colonne)',
+    /\.menu-toggle\s*\{/.test(css) &&
+      /\.nav\s*\{[\s\S]*?position:\s*absolute/.test(css) &&
+      /\.nav\s*\{[\s\S]*?flex-direction:\s*column/.test(css) &&
+      !/grid-template-columns: repeat\(2/.test(css) &&
+      /\.layout\s*\{[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/.test(css),
+    'style : menu ☰ déroulant (panneau absolu en colonne) et mise en page une colonne sur mobile',
+  );
+
+  /* Demande utilisateur : boutons cachés derrière ☰, fond moins blanc, connexion obligatoire. */
+  assert(
+    /<button[^>]*id="menu-toggle"[\s\S]{0,400}?aria-controls="nav-panel"/.test(html) &&
+      /<nav class="nav" id="nav-panel"[^>]*\bhidden\b/.test(html) &&
+      html.indexOf('id="menu-toggle"') < html.indexOf('id="nav-panel"'),
+    'site : les boutons (Support, CHN, BUY FILE) sont cachés derrière le bouton ☰ (menu replié au départ)',
+  );
+  assert(
+    appJs.includes("menuToggle.addEventListener('click'") &&
+      appJs.includes('navPanel.hidden = !open') &&
+      appJs.includes("setAttribute('aria-expanded'") &&
+      appJs.includes("event.key === 'Escape'"),
+    'app.js : ☰ ouvre/ferme le panneau (aria-expanded, clic extérieur, Échap)',
+  );
+  assert(
+    /--bg:\s*#dde5f3/i.test(css) &&
+      /body\s*\{[\s\S]*?background-color:\s*var\(--bg\)/.test(css) &&
+      /\.console\s*\{[\s\S]*?background:\s*var\(--white\)/.test(css) &&
+      !/body\s*\{[\s\S]*?background-color:\s*var\(--white\)/.test(css),
+    'style : fond bleu-gris adouci (--bg) et cartes blanches conservées',
+  );
+  const gateHtml = (html.match(/<section class="gate" id="gate"[\s\S]*?<\/section>/) || [''])[0];
+  const appHtmlIndex = html.indexOf('<div id="app"');
+  assert(
+    html.includes('id="gate"') && html.includes('id="login-form"') && html.includes('id="login-name"') &&
+      html.includes('id="login-password"') && html.includes('id="login-error"') && html.includes('id="logout-btn"') &&
+      /<div id="app"[^>]*\bhidden\b/.test(html) && html.indexOf('id="gate"') < appHtmlIndex,
+    'site : porte de connexion (#gate) avant le contenu (#app masqué au départ) + bouton Déconnexion',
+  );
+  assert(
+    /id="login-name"[\s\S]{0,300}?autocomplete="username"/.test(gateHtml) &&
+      /id="login-password"[\s\S]{0,120}?type="password"/.test(gateHtml) &&
+      !/type="email"|accounts\.google|google\.com\/|sign in with google/i.test(html) &&
+      !/type="email"/.test(gateHtml),
+    'site : connexion par nom + mot de passe uniquement (aucun e-mail, aucun compte Google)',
+  );
+  assert(
+    appJs.includes("fetch('/api/auth/me'") && appJs.includes("fetch('/api/auth/login'") &&
+      appJs.includes("fetch('/api/auth/logout'") && appJs.includes('res.status === 401'),
+    'app.js : vérifie la connexion au démarrage, se connecte, se déconnecte, et retourne à la porte sur 401',
+  );
+  assert(
+    appJs.includes('function errorText') && appJs.includes("'[object Object]'") && appJs.includes('errorText(data && data.error,'),
+    'app.js : les erreurs objet sont converties en texte lisible (plus de « [object Object] »)',
   );
 
   /* 7. Communauté : chaînes suivies + groupe rejoint -------------------- */
@@ -1096,7 +1146,147 @@ async function main() {
   assert(tgStore2.botUsers.includes('77'), 'Telegram : la liste des utilisateurs /start survit au redémarrage');
   fs.rmSync(tgUsersFile, { force: true });
 
-  /* 9. API du site : minimale (aucune session exposée) ------------------- */
+  /* 8 bis. Comptes du site (nom + mot de passe) -------------------------- */
+  section('Comptes du site');
+  const { Accounts, normalizeName, SESSION_TTL_MS } = require('../src/accounts');
+  const accFile = path.join(os.tmpdir(), `mx-accounts-${process.pid}.json`);
+  fs.rmSync(accFile, { force: true });
+  const acc = new Accounts({ file: accFile, bootstrap: ['zoe:motdepasse1', 'invalide'] });
+  assert(acc.has('zoe') && normalizeName('  ZoE ') === 'zoe' && !acc.has('invalide'), 'Accounts : comptes de secours SITE_ACCOUNTS (nom:pass) importés');
+  assert(acc.has('zoe') && typeof acc.login === 'function' && SESSION_TTL_MS === 7 * 24 * 3600 * 1000, 'Accounts : session valable 7 jours');
+  assert(acc.create('Natsu', 'secret123').ok && acc.get('natsu').name === 'natsu', 'Accounts : création (nom normalisé en minuscules)');
+  assert(acc.create('natsu', 'autre123').error === 'Ce nom est déjà pris.', 'Accounts : doublon refusé');
+  assert(!acc.create('ab', 'secret123').ok && !acc.create('bob', '123').ok, 'Accounts : nom trop court ou mot de passe < 6 refusés');
+  assert(!JSON.stringify(acc.list()).includes('hash') && !JSON.stringify(acc.list()).includes('salt'), "Accounts : la fiche publique n'expose ni sel ni hachage");
+  assert(acc.verify('natsu', 'secret123') && acc.verify('natsu', 'mauvais') === null && acc.verify('inconnu', 'x') === null, 'Accounts : verify (bon mot de passe, mauvais, compte inconnu)');
+  assert(acc.login('natsu', 'mauvais') === null, 'Accounts : login refusé avec un mauvais mot de passe');
+  const accLogin = acc.login('natsu', 'secret123');
+  const rawAccFile = fs.readFileSync(accFile, 'utf8');
+  assert(
+    accLogin && /^[0-9a-f]{64}$/.test(accLogin.token) && accLogin.maxAgeSeconds === 7 * 24 * 3600 && accLogin.user.name === 'natsu',
+    'Accounts : login → jeton aléatoire + cookie 7 jours',
+  );
+  assert(!rawAccFile.includes('secret123') && !rawAccFile.includes(accLogin.token), 'Accounts : ni mot de passe ni jeton en clair dans accounts.json');
+  assert(acc.session(accLogin.token)?.name === 'natsu' && acc.session('inconnu') === null, 'Accounts : session(token) retrouve le compte');
+  assert(acc.isLoggedInRecently('natsu') === true && acc.isLoggedInRecently('zoe') === false, 'Accounts : isLoggedInRecently (connexion site récente)');
+  const accReload = new Accounts({ file: accFile });
+  assert(accReload.verify('natsu', 'secret123') && accReload.session(accLogin.token)?.name === 'natsu', 'Accounts : comptes et sessions survivent au redémarrage');
+  assert(acc.setPassword('natsu', 'nouveau123').ok && acc.session(accLogin.token) === null && !acc.login('natsu', 'secret123') && Boolean(acc.login('natsu', 'nouveau123')), "Accounts : setPassword invalide les sessions et l'ancien mot de passe");
+  const accLink = acc.login('natsu', 'nouveau123');
+  assert(acc.linkTelegram('natsu', '100').ok && acc.userByTelegram('100')?.name === 'natsu' && acc.linkTelegram('zoe', '100').ok === false, 'Accounts : un compte par discussion Telegram (linkTelegram)');
+  assert(acc.linkTelegram('natsu', 'abc').ok === false && acc.unlinkTelegram('100') === true && acc.userByTelegram('100') === null, 'Accounts : lien Telegram validé et retirable');
+  assert(acc.remove('zoe') === true && acc.remove('zoe') === false && !acc.has('zoe'), 'Accounts : suppression de compte');
+  assert(acc.logout(accLink.token) === true && acc.session(accLink.token) === null && acc.logout(accLink.token) === false, 'Accounts : logout retire la session');
+  acc.create('tempo', 'secret123');
+  const accLogout = acc.login('tempo', 'secret123');
+  const recentBefore = acc.isLoggedInRecently('tempo');
+  acc.logout(accLogout.token);
+  assert(recentBefore === true && acc.isLoggedInRecently('tempo') === false, 'Accounts : plus de connexion récente après logout');
+  fs.rmSync(accFile, { force: true });
+
+  /* 8 ter. Telegram : jumelage verrouillé par la connexion site ---------- */
+  section('Telegram · connexion obligatoire');
+  {
+    const tgAccFile = path.join(os.tmpdir(), `mx-tg-accounts-${process.pid}.json`);
+    fs.rmSync(tgAccFile, { force: true });
+    const tgAccounts = new Accounts({ file: tgAccFile });
+    const lockPaired = [];
+    const lockCalls = [];
+    const lockManager = {
+      async requestPairing(number) {
+        lockPaired.push(number);
+        return { id: 'lock1', state: 'starting', code: null, connected: false };
+      },
+      status(id) {
+        if (id === undefined) return { attempt: null };
+        return { attempt: { id, state: 'pending', code: null, connected: false } };
+      },
+    };
+    const lockFetch = async (url, opts) => {
+      const method = String(url).split('/').pop();
+      let payload = {};
+      if (typeof opts.body === 'string') payload = JSON.parse(opts.body);
+      else if (opts.body && typeof opts.body.entries === 'function') {
+        for (const [key, value] of opts.body.entries()) payload[key] = value instanceof Blob ? `blob:${value.size}` : value;
+      }
+      lockCalls.push({ method, payload });
+      let result = true;
+      if (method === 'getMe') result = { id: 1, username: 'MobXTestBot' };
+      if (method === 'getUpdates') result = [];
+      if (method === 'sendMessage' || method === 'sendPhoto') result = { message_id: lockCalls.length };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, result }) };
+    };
+    const lockBot = createTelegram({
+      manager: lockManager,
+      logger,
+      token: '123:TEST',
+      apiBase: 'https://tg.test',
+      fetchImpl: lockFetch,
+      adminIds: ['90001'],
+      usersFile: '',
+      accounts: tgAccounts,
+    });
+    const lockTexts = (chatId) => lockCalls.filter((c) => c.method === 'sendMessage' && c.payload.chat_id === chatId).map((c) => c.payload.text);
+    const lockLast = (chatId) => lockTexts(chatId).at(-1) || '';
+    const lockMsg = (chatId, text) => ({ message: { chat: { id: chatId, type: 'private' }, from: tgFrom(chatId), text } });
+    const siteHost = config.pairUrl.replace(/^https?:\/\//, '');
+    try {
+      await lockBot.handleUpdate(lockMsg(100, '/start'));
+      assert(
+        lockTexts(100).some((t) => /Login required before pairing/.test(t) && t.includes(siteHost) && /\/login/.test(t) && /no email, no Google/.test(t)),
+        'Telegram : /start rappelle de se connecter sur le site (nom + mot de passe, sans Google) avant de jumeler',
+      );
+      await lockBot.handleUpdate(lockMsg(100, '/pair 242061234567'));
+      assert(
+        lockPaired.length === 0 && /Login required before pairing/.test(lockLast(100)) && lockLast(100).includes(siteHost),
+        'Telegram : /pair refusé tant que le compte ne s\'est pas connecté sur le site',
+      );
+      await lockBot.handleUpdate({ callback_query: { id: 'lcb1', data: 'howto', from: { id: 100 }, message: { chat: { id: 100, type: 'private' }, message_id: 5 } } });
+      assert(/Login required before pairing/.test(lockLast(100)) && !/LINK A WHATSAPP NUMBER/.test(lockLast(100)), 'Telegram : bouton « Link a number » renvoie aussi vers la connexion site');
+
+      // Comptes : création par l'admin uniquement.
+      await lockBot.handleUpdate(lockMsg(100, '/adduser client secret123'));
+      assert(/Admins only/.test(lockLast(100)) && !tgAccounts.has('client'), 'Telegram : /adduser réservé aux admins');
+      await lockBot.handleUpdate(lockMsg(90001, '/adduser client secret123'));
+      assert(tgAccounts.has('client') && /Account created/.test(lockLast(90001)), 'Telegram : admin /adduser crée un compte site');
+      await lockBot.handleUpdate(lockMsg(90001, '/adduser client autre123'));
+      assert(/déjà pris/.test(lockLast(90001)), 'Telegram : /adduser refuse un nom déjà pris');
+      await lockBot.handleUpdate(lockMsg(90001, '/adduser x 123'));
+      assert(/not created/i.test(lockLast(90001)), 'Telegram : /adduser refuse nom court / mot de passe court');
+      await lockBot.handleUpdate(lockMsg(90001, '/users'));
+      assert(/client/.test(lockLast(90001)) && /offline/.test(lockLast(90001)), 'Telegram : /users liste les comptes et leur statut');
+
+      // Le bot relie la discussion au compte, puis détecte la connexion sur le site.
+      await lockBot.handleUpdate(lockMsg(100, '/login inconnu'));
+      assert(/Account not found/.test(lockLast(100)), 'Telegram : /login refuse un compte inconnu');
+      await lockBot.handleUpdate(lockMsg(100, '/login client'));
+      assert(/Waiting for your login/.test(lockLast(100)) && tgAccounts.get('client').telegramId === null, 'Telegram : /login met en attente de la connexion sur le site');
+      tgAccounts.login('client', 'secret123');
+      await sleep(3400);
+      assert(
+        tgAccounts.get('client').telegramId === '100' && lockTexts(100).some((t) => /Login detected/.test(t) && /\/pair/.test(t)),
+        'Telegram : le bot détecte la connexion sur le site et débloque le jumelage',
+      );
+      await lockBot.handleUpdate(lockMsg(100, '/pair 242061234567'));
+      assert(lockPaired.length === 1 && lockPaired[0] === '242061234567' && /Generating a pairing code/.test(lockLast(100)), 'Telegram : /pair autorisé après connexion détectée');
+
+      // Un autre compte ne peut pas prendre la discussion déjà reliée.
+      await lockBot.handleUpdate(lockMsg(90001, '/adduser autre secret123'));
+      await lockBot.handleUpdate(lockMsg(100, '/login autre'));
+      assert(/already linked/.test(lockLast(100)) && tgAccounts.get('autre').telegramId === null, 'Telegram : une discussion déjà reliée ne peut pas être prise par un autre compte');
+      await lockBot.handleUpdate(lockMsg(90001, '/linkuser autre 200'));
+      assert(tgAccounts.get('autre').telegramId === '200' && /is linked to Telegram/.test(lockLast(90001)), 'Telegram : admin /linkuser relie un compte à une discussion');
+      await lockBot.handleUpdate(lockMsg(90001, '/users'));
+      assert(/client[\s\S]*logged in on site[\s\S]*TG <code>100<\/code>/.test(lockLast(90001)), 'Telegram : /users montre la connexion site et la discussion reliée');
+      await lockBot.handleUpdate(lockMsg(90001, '/deluser autre'));
+      assert(!tgAccounts.has('autre') && /deleted/.test(lockLast(90001)), 'Telegram : admin /deluser supprime un compte');
+    } finally {
+      lockBot.stop();
+      fs.rmSync(tgAccFile, { force: true });
+    }
+  }
+
+  /* 9. API du site : connexion obligatoire, puis vue minimale (aucune session exposée) --- */
   section('API du site');
   const http = require('http');
   const { createServer } = require('../src/web/server');
@@ -1114,42 +1304,85 @@ async function main() {
       throw error;
     },
   };
-  const api = createServer({ manager: apiManager, logger: apiLogger });
+  const apiAccountsFile = path.join(os.tmpdir(), `mx-api-accounts-${process.pid}.json`);
+  fs.rmSync(apiAccountsFile, { force: true });
+  const apiAccounts = new Accounts({ file: apiAccountsFile });
+  apiAccounts.create('alice', 'secret123');
+  const api = createServer({ manager: apiManager, logger: apiLogger, accounts: apiAccounts });
   await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
   const apiBase = `http://127.0.0.1:${api.address().port}`;
+  const jsonPost = (route, payload, cookie = '') =>
+    fetch(`${apiBase}${route}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(payload),
+    });
   try {
-    const res = await fetch(`${apiBase}/api/status`);
+    // Sans connexion : tout le contenu répond 401.
+    const me0 = await fetch(`${apiBase}/api/auth/me`);
+    const me0Body = await me0.json();
+    assert(me0.status === 200 && me0Body.ok === true && me0Body.user === null, 'GET /api/auth/me sans cookie : aucun compte connecté');
+
+    const noAuth = await fetch(`${apiBase}/api/status`);
+    const noAuthBody = await noAuth.json();
+    assert(noAuth.status === 401 && noAuthBody.ok === false && noAuthBody.code === 'auth' && typeof noAuthBody.error === 'string', 'GET /api/status sans connexion : 401 « Connexion requise. »');
+    const noAuthPair = await jsonPost('/api/pair', { number: '242060000001' });
+    assert(noAuthPair.status === 401 && (await noAuthPair.json()).code === 'auth', 'POST /api/pair sans connexion : 401');
+
+    const wrong = await jsonPost('/api/auth/login', { name: 'alice', password: 'mauvais' });
+    const wrongBody = await wrong.json();
+    assert(wrong.status === 401 && wrongBody.ok === false && wrongBody.error === 'Nom ou mot de passe incorrect.', 'POST /api/auth/login mauvais mot de passe : 401, message lisible');
+    const ghost = await jsonPost('/api/auth/login', { name: 'inconnu', password: 'secret123' });
+    assert(ghost.status === 401, 'POST /api/auth/login compte inconnu : 401');
+
+    const login = await jsonPost('/api/auth/login', { name: 'Alice', password: 'secret123' });
+    const loginBody = await login.json();
+    const setCookie = login.headers.get('set-cookie') || '';
+    const cookie = setCookie.split(';')[0];
+    assert(
+      login.status === 200 && loginBody.ok === true && loginBody.user?.name === 'alice' && /^mx_auth=[0-9a-f]{64}$/.test(cookie) &&
+        /HttpOnly/i.test(setCookie) && /SameSite=Lax/i.test(setCookie) && /Max-Age=604800/.test(setCookie),
+      'POST /api/auth/login : 200 + cookie HttpOnly SameSite=Lax (7 jours)',
+    );
+
+    const me1 = await fetch(`${apiBase}/api/auth/me`, { headers: { cookie } });
+    const me1Body = await me1.json();
+    assert(me1.status === 200 && me1Body.user?.name === 'alice', 'GET /api/auth/me avec cookie : nom du compte connecté');
+
+    const res = await fetch(`${apiBase}/api/status`, { headers: { cookie } });
     const body = await res.json();
-    assert(res.status === 200 && body.ok === true && body.status.attempt === null, 'GET /api/status : ok, tentative nulle');
+    assert(res.status === 200 && body.ok === true && body.status.attempt === null && body.user?.name === 'alice', 'GET /api/status connecté : ok, tentative nulle');
     assert(
       !('sessions' in body.status) && !('totals' in body.status) && !('connected' in body) && !/24206|sid|number/i.test(JSON.stringify(body)),
       'GET /api/status : aucune session, aucun compteur, aucun numéro',
     );
-    const res2 = await fetch(`${apiBase}/api/status?attempt=abc123`);
+    const res2 = await fetch(`${apiBase}/api/status?attempt=abc123`, { headers: { cookie } });
     const body2 = await res2.json();
     assert(body2.status.attempt?.id === 'abc123' && body2.status.attempt.code === 'ABCD1234', 'GET /api/status?attempt= : renvoie la tentative demandée');
 
-    const bad = await fetch(`${apiBase}/api/pair`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ number: 'abc' }),
-    });
-    assert(bad.status === 400 && (await bad.json()).ok === false, 'POST /api/pair : numéro invalide → 400');
+    const bad = await jsonPost('/api/pair', { number: 'abc' }, cookie);
+    const badBody = await bad.json();
+    assert(bad.status === 400 && badBody.ok === false && badBody.error === 'Numéro invalide.', 'POST /api/pair : numéro invalide → 400');
 
-    const owner = await fetch(`${apiBase}/api/session/abcd1234/restart`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ number: '242060000001' }),
-    });
+    const owner = await jsonPost('/api/session/abcd1234/restart', { number: '242060000001' }, cookie);
     assert(owner.status === 404, 'POST /api/session/:sid/restart : route retirée (404)');
-    const owner2 = await fetch(`${apiBase}/api/session/abcd1234/logout`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ number: '242060000001', confirm: true }),
-    });
+    const owner2 = await jsonPost('/api/session/abcd1234/logout', { number: '242060000001', confirm: true }, cookie);
     assert(owner2.status === 404, 'POST /api/session/:sid/logout : route retirée (404)');
+
+    const logout = await jsonPost('/api/auth/logout', {}, cookie);
+    const cleared = logout.headers.get('set-cookie') || '';
+    assert(logout.status === 200 && /mx_auth=;/.test(cleared) && /Max-Age=0/.test(cleared), 'POST /api/auth/logout : cookie effacé');
+    const afterLogout = await fetch(`${apiBase}/api/status`, { headers: { cookie } });
+    assert(afterLogout.status === 401, 'GET /api/status après déconnexion : 401');
+
+    // Limitation : 10 échecs par IP puis 429 (même avec le bon mot de passe).
+    for (let i = 0; i < 10; i += 1) await jsonPost('/api/auth/login', { name: 'alice', password: `faux${i}` });
+    const limited = await jsonPost('/api/auth/login', { name: 'alice', password: 'secret123' });
+    const limitedBody = await limited.json();
+    assert(limited.status === 429 && limitedBody.ok === false && typeof limitedBody.error === 'string' && /tentatives/i.test(limitedBody.error), 'POST /api/auth/login : 429 après 10 échecs (message lisible)');
   } finally {
     await new Promise((resolve) => api.close(resolve));
+    fs.rmSync(apiAccountsFile, { force: true });
   }
 
   console.log(`\n${failures ? '✗' : '✓'} ${checks - failures}/${checks} vérifications réussies.`);
