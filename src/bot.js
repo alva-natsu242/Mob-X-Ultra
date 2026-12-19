@@ -34,20 +34,6 @@ const {
 const REACT_EMOJIS = ['😀', '😁', '😊', '🔥', '👏', '💯', '✨', '❤️', '👍', '😎', '🥳', '🙌'];
 const LINK_RE = /(https?:\/\/|www\.|chat\.whatsapp\.com\/|t\.me\/)/i;
 
-/* Découpe un texte long en morceaux (limite pratique d'un message WhatsApp). */
-function splitText(text, size = 3500) {
-  const out = [];
-  let rest = String(text || '');
-  while (rest.length > size) {
-    let cut = rest.lastIndexOf('\n', size);
-    if (cut < size * 0.6) cut = size;
-    out.push(rest.slice(0, cut));
-    rest = rest.slice(cut + (rest[cut] === '\n' ? 1 : 0));
-  }
-  if (rest) out.push(rest);
-  return out;
-}
-
 const MEDIA_TYPES = {
   image: 'imageMessage',
   video: 'videoMessage',
@@ -1194,10 +1180,12 @@ class MobXBot extends EventEmitter {
       userLabel,
       runtime: formatUptime(Math.max(0, Math.round((Date.now() - this.startedAt) / 1000))),
     };
-    return `${registry.getMainMenu(ctxLike)}\n\n( 🌐 PAIR ) : ${config.pairUrl}`;
+    // Le menu s'arrête au dernier cadre : aucun lien visible dans le texte.
+    return registry.getMainMenu(ctxLike);
   }
 
   /* Message interactif avec le bouton « 🌐 PAIR » (lien du site de jumelage).
+     L'URL n'est QUE dans le bouton : ni dans le texte, ni dans le pied.
      Si le bouton est refusé par WhatsApp, le lien est envoyé en texte. */
   async sendPairButton(target) {
     const sock = target.sock || this.sock;
@@ -1207,7 +1195,7 @@ class MobXBot extends EventEmitter {
     const interactive = {
       interactiveMessage: {
         title: `🌐 *PAIR*\nJumelle ton numéro sur le site ${this.store.botName}.`,
-        footer: `${this.store.botName} • ${url}`,
+        footer: this.store.botName,
         buttons: [
           {
             name: 'cta_url',
@@ -1227,23 +1215,52 @@ class MobXBot extends EventEmitter {
     return sock.sendMessage(chat, { text: fallback }, quoted ? { quoted } : undefined).then(remember);
   }
 
-  /* Menu complet : photo + texte (toutes les commandes) + bouton 🌐 PAIR. */
+  /* Contenu d'UN SEUL message : photo du bot en en-tête, tout le menu dans le
+     corps, bouton « 🌐 PAIR » dessous. Aucune URL visible. */
+  menuPayload(menu, image) {
+    const url = config.pairUrl;
+    const interactive = {
+      title: menu,
+      footer: this.store.botName,
+      buttons: [
+        {
+          name: 'cta_url',
+          buttonParamsJson: JSON.stringify({ display_text: '🌐 PAIR', url, merchant_url: url }),
+        },
+      ],
+    };
+    if (image) {
+      interactive.image = image;
+      interactive.mimetype = 'image/jpeg';
+    }
+    return { interactiveMessage: interactive };
+  }
+
+  /* Menu complet : TOUT dans un seul message WhatsApp (la photo + le menu
+     collé + le bouton PAIR). Rien n'est découpé ni envoyé séparément.
+     Replis si WhatsApp refuse : photo avec le menu en légende (un message),
+     puis le menu entier en texte (un message). */
   async sendMainMenu(ctx) {
     const menu = this.mainMenuText(ctx.prefix, ctx);
     const imagePath = path.join(config.assetsDir, 'menu.jpg');
-    const caption = `✦ ${this.store.botName} ✦\n▸ Menu complet ci-dessous 👇`;
-    if (fs.existsSync(imagePath)) {
-      await ctx
-        .send({ image: fs.readFileSync(imagePath), mimetype: 'image/jpeg', caption })
-        .catch((error) => this.logger.warn('menu (photo) :', error.message));
+    const image = fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
+
+    if (image) {
+      try {
+        await ctx.send(this.menuPayload(menu, image));
+        return;
+      } catch (error) {
+        this.logger.warn('menu (message photo + bouton refusé, repli légende) :', error.message);
+      }
+      try {
+        await ctx.send({ image, mimetype: 'image/jpeg', caption: menu });
+        await this.sendPairButton(ctx);
+        return;
+      } catch (error) {
+        this.logger.warn('menu (photo + légende refusé, repli texte) :', error.message);
+      }
     }
-    // Le menu (~3 000 caractères) dépasse la limite de légende d'une image
-    // (1 024) : il part en texte, découpé si jamais il grandit encore.
-    const chunks = splitText(menu, 3500);
-    for (const chunk of chunks) {
-      await ctx.reply(chunk);
-      if (chunks.length > 1) await sleep(350);
-    }
+    await ctx.reply(menu);
     await this.sendPairButton(ctx);
   }
 

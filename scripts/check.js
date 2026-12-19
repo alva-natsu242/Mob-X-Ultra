@@ -348,15 +348,53 @@ async function main() {
       },
       { selfChat: true },
     );
-    const allText = sent.map((m) => m.content.text || m.content.caption || '').join('\n');
-    const pairMsg = sent.find((m) => m.content.interactiveMessage);
+    const menuMsg = sent[0]?.content?.interactiveMessage;
+    const menuBody = menuMsg?.title || '';
     assert(
-      sent.length === 3 && /M O B - X - U L T R A/.test(allText) && /Version : 2\.0/.test(allText) && /│☇ \.menu/.test(allText),
-      '.menu depuis le chat perso : photo + menu texte complet',
+      sent.length === 1 &&
+        Boolean(menuMsg) &&
+        Buffer.isBuffer(menuMsg.image) &&
+        /M O B - X - U L T R A/.test(menuBody) &&
+        /Version : 2\.0/.test(menuBody) &&
+        /│☇ \.menu/.test(menuBody) &&
+        menuBody.trimEnd().endsWith('╰────────────────╯'),
+      '.menu : UN SEUL message — photo du bot + menu entier collé + bouton',
     );
     assert(
-      Boolean(pairMsg) && pairMsg.content.interactiveMessage.buttons[0].name === 'cta_url' && pairMsg.content.interactiveMessage.buttons[0].buttonParamsJson.includes(config.pairUrl) && config.pairUrl === 'https://mob-x-ultra.vercel.app',
-      'bouton 🌐 PAIR en bas du menu (lien Vercel)',
+      !/vercel\.app|https?:\/\//i.test(menuBody) && !/https?:\/\//i.test(menuMsg?.footer || ''),
+      'aucun lien visible dans le menu ni dans le pied du message',
+    );
+    assert(
+      menuMsg?.buttons?.[0]?.name === 'cta_url' &&
+        menuMsg.buttons[0].buttonParamsJson.includes(config.pairUrl) &&
+        config.pairUrl === 'https://mob-x-ultra.vercel.app',
+      'bouton 🌐 PAIR dans le même message (lien seulement dans le bouton)',
+    );
+
+    // Repli : si WhatsApp refuse le message interactif avec photo, la photo
+    // part avec tout le menu en légende (un seul message), puis le bouton PAIR.
+    sent.length = 0;
+    const realSend = bot.sock.sendMessage;
+    bot.sock.sendMessage = async (jid, content, options) => {
+      if (content.interactiveMessage && content.interactiveMessage.image) throw new Error('interactif refusé');
+      return realSend(jid, content, options);
+    };
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5CMDFALLBACK' },
+        message: { conversation: '.menu' },
+      },
+      { selfChat: true },
+    );
+    bot.sock.sendMessage = realSend;
+    const photoFallback = sent[0]?.content || {};
+    assert(
+      sent.length === 2 &&
+        Buffer.isBuffer(photoFallback.image) &&
+        photoFallback.caption === menuBody &&
+        !/vercel\.app/.test(photoFallback.caption) &&
+        sent[1].content.interactiveMessage?.buttons?.[0]?.name === 'cta_url',
+      'repli .menu : photo + menu entier en légende (un seul message) puis bouton PAIR',
     );
 
     sent.length = 0;
@@ -369,8 +407,8 @@ async function main() {
         },
       ],
     });
-    const personal = sent.map((m) => m.content.text || m.content.caption || '').join('\n');
-    assert(sent.length === 3 && /M O B - X - U L T R A/.test(personal), 'onMessagesUpsert : message perso fromMe traité');
+    const personal = sent.map((m) => m.content.text || m.content.caption || m.content.interactiveMessage?.title || '').join('\n');
+    assert(sent.length === 1 && /M O B - X - U L T R A/.test(personal), 'onMessagesUpsert : message perso fromMe traité (un seul message)');
 
     sent.length = 0;
     await bot.onMessagesUpsert({
@@ -381,9 +419,9 @@ async function main() {
         { key: { remoteJid: '242069999999@s.whatsapp.net', fromMe: false, id: 'AUTRE2' }, message: { conversation: '.menu' } },
       ],
     });
-    const otherReply = sent.map((m) => m.content.text || m.content.caption || '').join('\n');
+    const otherReply = sent.map((m) => m.content.text || m.content.caption || m.content.interactiveMessage?.title || '').join('\n');
     assert(
-      sent.length === 3 && sent.every((m) => m.jid === '242069999999@s.whatsapp.net') && /M O B - X - U L T R A/.test(otherReply),
+      sent.length === 1 && sent.every((m) => m.jid === '242069999999@s.whatsapp.net') && /M O B - X - U L T R A/.test(otherReply),
       'onMessagesUpsert : réponses du bot et fromMe d\'autres chats ignorés, message reçu traité',
     );
 
@@ -416,8 +454,12 @@ async function main() {
   assert(!fs.existsSync(path.join(config.assetsDir, 'menu-bg.jpg')), 'ancienne image d\'arrière-plan supprimée');
   const menuSrc = fs.readFileSync(path.join(ROOT, 'src/bot.js'), 'utf8');
   assert(
-    /menu\.jpg/.test(menuSrc) && /image:\s*(?:imageBuffer|fs\.readFileSync\(imagePath\))/.test(menuSrc),
-    'sendMainMenu : envoie assets/menu.jpg puis le menu et le bouton PAIR',
+    /menu\.jpg/.test(menuSrc) &&
+      /fs\.readFileSync\(imagePath\)/.test(menuSrc) &&
+      /interactive\.image = image/.test(menuSrc) &&
+      /caption: menu/.test(menuSrc) &&
+      !/splitText/.test(menuSrc),
+    'sendMainMenu : photo + menu entier dans un seul message (repli légende puis texte)',
   );
 
   const html = fs.readFileSync(path.join(ROOT, 'src/web/public/index.html'), 'utf8');
