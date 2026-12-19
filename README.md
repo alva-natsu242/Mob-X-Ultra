@@ -129,6 +129,27 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
 
 `/healthz` répond `{ "ok": true, "connected": true, "sessions": { "sessions": 1, "connected": 1, "max": 100 }, … }`.
 
+> **404 `Application not found`** sur `https://…up.railway.app` (réponse JSON de Railway) :
+> le domaine n'est rattaché à aucun service actif (service supprimé, domaine d'un ancien
+> service, ou aucun domaine généré). Ouvre le projet → le service → *Settings → Networking →
+> Public Networking* et clique sur **Generate Domain** (ou copie le domaine existant), puis
+> teste `https://<domaine>/healthz`. Si le déploiement est en échec, regarde ses logs
+> (*Deployments → View Logs*) avant de générer le domaine.
+
+## Site sur Vercel (optionnel)
+
+Le bot doit tourner sur Railway (connexion WhatsApp permanente) ; Vercel ne sert que la page
+de jumelage et relaie les appels à Railway. `vercel.json` (à la racine du dépôt) fait cela :
+
+- il publie `src/web/public` (la page du site) ;
+- il relaie `/api/*` et `/healthz` vers `${BACKEND_URL}`.
+
+Sur Vercel : **Add New → Project** → importe `alva-natsu242/Mob-X-Ultra` → dans
+*Settings → Environment Variables*, ajoute `BACKEND_URL` = l'adresse Railway **sans slash final**
+(ex. `https://mob-x-ultra.up.railway.app`) → **Redeploy**. Ensuite `https://<projet>.vercel.app`
+affiche le site ; si `BACKEND_URL` est absente ou fausse, la page s'affiche mais le formulaire
+répond « serveur injoignable ».
+
 ## Jumelage sur le site
 
 1. Saisis le numéro WhatsApp à relier (indicatif pays inclus, sans « + »).

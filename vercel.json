@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": null,
+  "installCommand": "echo skip-install",
+  "outputDirectory": "src/web/public",
+  "trailingSlash": false,
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "${BACKEND_URL}/api/$1",
+      "env": ["BACKEND_URL"]
+    },
+    {
+      "src": "/healthz",
+      "dest": "${BACKEND_URL}/healthz",
+      "env": ["BACKEND_URL"]
+    },
+    {
+      "handle": "filesystem"
+    }
+  ]
+}
