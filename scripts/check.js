@@ -742,6 +742,36 @@ async function main() {
     'app.js : les erreurs objet sont converties en texte lisible (plus de « [object Object] »)',
   );
 
+  /* Inscription libre : bouton « Créer un compte » et carte qui se retourne. */
+  assert(
+    /id="gate-flip"/.test(gateHtml) && /id="gate-register"[^>]*\binert\b/.test(gateHtml) &&
+      gateHtml.includes('id="gate-show-register"') && gateHtml.includes('data-i18n="gate.create">Créer un compte') &&
+      gateHtml.includes('id="gate-show-login"') && gateHtml.includes('id="register-form"') &&
+      /id="register-name"[\s\S]{0,300}?autocomplete="username"/.test(gateHtml) &&
+      /id="register-password"[\s\S]{0,160}?type="password"[\s\S]{0,240}?autocomplete="new-password"/.test(gateHtml) &&
+      /id="register-confirm"[\s\S]{0,160}?type="password"/.test(gateHtml) && gateHtml.includes('id="register-submit"') &&
+      gateHtml.indexOf('id="gate-show-register"') < gateHtml.indexOf('id="gate-register"') &&
+      html.indexOf('id="gate-register"') < html.indexOf('<div id="app"'),
+    'site : bouton « Créer un compte » + face d’inscription (nom, mot de passe, confirmation — sans e-mail)',
+  );
+  assert(
+    appJs.includes("fetch('/api/auth/register'") && appJs.includes('function setGateMode') &&
+      appJs.includes("classList.toggle('is-flipped'") && appJs.includes('function syncGateHeight') &&
+      appJs.includes("'reg.taken': \"Ce nom est déjà pris.") && appJs.includes("'reg.taken': 'This name is already taken.") &&
+      appJs.includes("'gate.create': 'Créer un compte'") && appJs.includes("'gate.create': 'Create account'") &&
+      appJs.includes("'reg.mismatch': 'Les deux mots de passe ne sont pas identiques.'") &&
+      appJs.includes("'reg.mismatch': 'The two passwords do not match.'") && appJs.includes("'reg.welcome'") &&
+      appJs.includes("showApp(data.user);\n        toast(t('reg.welcome'"),
+    'app.js : la carte se retourne (Connexion ⇄ Créer un compte), inscription FR/EN puis entrée directe dans l’application',
+  );
+  assert(
+    /\.gate-flip\s*\{[\s\S]*?perspective:/.test(css) && /\.gate-face\s*\{[\s\S]*?backface-visibility:\s*hidden/.test(css) &&
+      /\.gate-face-back\s*\{[\s\S]*?rotateY\(180deg\)/.test(css) &&
+      /\.gate-flip\.is-flipped\s+\.gate-face-back\s*\{[\s\S]*?rotateY\(0deg\)/.test(css) &&
+      /\.gate-flip\.is-flipped\s+\.gate-face-front\s*\{[\s\S]*?rotateY\(-180deg\)/.test(css) && /\.gate-switch\s*\{/.test(css),
+    'style.css : retournement 3D de la carte (rotateY) et bouton « Créer un compte »',
+  );
+
   /* Proxy Vercel : pointe directement sur le bot Railway actif (pas de BACKEND_URL). */
   const vercel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
   const routes = vercel.routes || [];
@@ -1429,6 +1459,44 @@ async function main() {
     assert(logout.status === 200 && /mx_auth=;/.test(cleared) && /Max-Age=0/.test(cleared), 'POST /api/auth/logout : cookie effacé');
     const afterLogout = await fetch(`${apiBase}/api/status`, { headers: { cookie } });
     assert(afterLogout.status === 401, 'GET /api/status après déconnexion : 401');
+
+    // Inscription libre : crée le compte, ouvre la session, entre directement.
+    const reg = await jsonPost('/api/auth/register', { name: 'Bob', password: 'secret123' });
+    const regBody = await reg.json();
+    const regSetCookie = reg.headers.get('set-cookie') || '';
+    const regCookie = regSetCookie.split(';')[0];
+    assert(
+      reg.status === 201 && regBody.ok === true && regBody.user?.name === 'bob' && /^mx_auth=[0-9a-f]{64}$/.test(regCookie) &&
+        /HttpOnly/i.test(regSetCookie) && /SameSite=Lax/i.test(regSetCookie) && apiAccounts.has('bob') &&
+        apiAccounts.get('bob').hash !== 'secret123',
+      'POST /api/auth/register : 201 + cookie de session (mot de passe haché, entrée directe)',
+    );
+    const regMe = await (await fetch(`${apiBase}/api/auth/me`, { headers: { cookie: regCookie } })).json();
+    const regStatus = await fetch(`${apiBase}/api/status`, { headers: { cookie: regCookie } });
+    assert(
+      regMe.user?.name === 'bob' && regStatus.status === 200 && apiAccounts.isLoggedInRecently('bob'),
+      'POST /api/auth/register : compte connecté (session active, /api/status 200, jumelage Telegram débloqué)',
+    );
+    const regLogin = await jsonPost('/api/auth/login', { name: 'bob', password: 'secret123' });
+    assert(regLogin.status === 200, 'POST /api/auth/register : on peut ensuite se reconnecter avec ce nom et ce mot de passe');
+    const regDup = await jsonPost('/api/auth/register', { name: 'bob', password: 'autre1234' });
+    const regDupBody = await regDup.json();
+    assert(
+      regDup.status === 409 && regDupBody.ok === false && regDupBody.code === 'taken' && regDupBody.error === 'Ce nom est déjà pris.',
+      'POST /api/auth/register nom déjà pris : 409 « Ce nom est déjà pris. » (compte inchangé)',
+    );
+    const regBad = await jsonPost('/api/auth/register', { name: 'x', password: 'secret123' });
+    const regBadBody = await regBad.json();
+    const regShort = await jsonPost('/api/auth/register', { name: 'charlie', password: '123' });
+    const regShortBody = await regShort.json();
+    assert(
+      regBad.status === 400 && regBadBody.ok === false && /^Nom invalide/.test(regBadBody.error) &&
+        regShort.status === 400 && regShortBody.ok === false && /^Mot de passe trop court/.test(regShortBody.error) &&
+        !apiAccounts.has('charlie'),
+      'POST /api/auth/register : nom invalide ou mot de passe trop court → 400, message lisible',
+    );
+    const regAgain = await jsonPost('/api/auth/login', { name: 'alice', password: 'secret123' });
+    assert(regAgain.status === 200, 'POST /api/auth/register : les comptes existants restent intacts');
 
     // Limitation : 10 échecs par IP puis 429 (même avec le bon mot de passe).
     for (let i = 0; i < 10; i += 1) await jsonPost('/api/auth/login', { name: 'alice', password: `faux${i}` });

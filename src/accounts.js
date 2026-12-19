@@ -186,6 +186,19 @@ class Accounts {
     return { token, user: this.view(user), maxAgeSeconds: Math.floor(SESSION_TTL_MS / 1000) };
   }
 
+  /* Inscription libre : crée le compte puis ouvre tout de suite une session.
+     Renvoie { ok: true, token, user, maxAgeSeconds } ou { ok: false, code, error }
+     (code « taken » si le nom est déjà pris, « invalid » sinon). */
+  register(rawName, password) {
+    const name = normalizeName(rawName);
+    if (this.has(name)) return { ok: false, code: 'taken', error: 'Ce nom est déjà pris.' };
+    const created = this.create(name, password);
+    if (!created.ok) return { ok: false, code: 'invalid', error: created.error };
+    const session = this.login(name, password);
+    if (!session) return { ok: false, code: 'invalid', error: "Création du compte impossible pour le moment." };
+    return { ok: true, ...session };
+  }
+
   /* Compte associé à un jeton de session du site (ou null). */
   session(token) {
     if (!token) return null;

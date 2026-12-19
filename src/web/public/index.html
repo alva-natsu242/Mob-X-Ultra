@@ -99,51 +99,116 @@
         </nav>
       </header>
 
-      <!-- Porte de connexion : nom + mot de passe, sans e-mail ni Google. -->
+      <!-- Porte : connexion ou création de compte (nom + mot de passe, sans e-mail ni Google).
+           La carte se retourne entre les deux faces avec le bouton « Créer un compte ». -->
       <section class="gate" id="gate" aria-labelledby="gate-title" hidden>
-        <div class="gate-card">
-          <p class="gate-kicker" data-i18n="gate.kicker">Accès réservé</p>
-          <h2 id="gate-title" data-i18n="gate.title">Connexion</h2>
-          <p class="gate-lede" data-i18n="gate.lede">
-            Entre le nom et le mot de passe de ton compte. Aucun e-mail, aucun compte Google :
-            l'accès est ouvert par l'administrateur.
-          </p>
-          <form id="login-form" novalidate>
-            <label class="field-label" for="login-name" data-i18n="gate.name">Nom du compte</label>
-            <div class="gate-field">
-              <input
-                id="login-name"
-                name="name"
-                data-i18n-ph="gate.namePh"
-                type="text"
-                autocomplete="username"
-                inputmode="text"
-                minlength="3"
-                maxlength="24"
-                placeholder="ton nom"
-                required
-              >
-            </div>
-            <label class="field-label" for="login-password" data-i18n="gate.password">Mot de passe</label>
-            <div class="gate-field">
-              <input
-                id="login-password"
-                name="password"
-                type="password"
-                autocomplete="current-password"
-                minlength="6"
-                placeholder="••••••"
-                required
-              >
-            </div>
-            <p class="form-error" id="login-error" role="alert" hidden></p>
-            <button class="btn btn-primary btn-block" id="login-submit" type="submit">
-              <span id="login-submit-label" data-i18n="gate.submit">Entrer</span>
+        <div class="gate-flip" id="gate-flip">
+          <div class="gate-card gate-face gate-face-front" id="gate-login">
+            <p class="gate-kicker" data-i18n="gate.kicker">Accès réservé</p>
+            <h2 id="gate-title" data-i18n="gate.title">Connexion</h2>
+            <p class="gate-lede" data-i18n="gate.lede">
+              Entre le nom et le mot de passe de ton compte. Aucun e-mail, aucun compte Google.
+            </p>
+            <form id="login-form" novalidate>
+              <label class="field-label" for="login-name" data-i18n="gate.name">Nom du compte</label>
+              <div class="gate-field">
+                <input
+                  id="login-name"
+                  name="name"
+                  data-i18n-ph="gate.namePh"
+                  type="text"
+                  autocomplete="username"
+                  inputmode="text"
+                  minlength="3"
+                  maxlength="24"
+                  placeholder="ton nom"
+                  required
+                >
+              </div>
+              <label class="field-label" for="login-password" data-i18n="gate.password">Mot de passe</label>
+              <div class="gate-field">
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  minlength="6"
+                  placeholder="••••••"
+                  required
+                >
+              </div>
+              <p class="form-error" id="login-error" role="alert" hidden></p>
+              <button class="btn btn-primary btn-block" id="login-submit" type="submit">
+                <span id="login-submit-label" data-i18n="gate.submit">Entrer</span>
+              </button>
+            </form>
+            <button class="btn btn-ghost btn-block gate-switch" id="gate-show-register" type="button">
+              <span data-i18n="gate.create">Créer un compte</span>
             </button>
-          </form>
-          <p class="fineprint" data-i18n="gate.fine">
-            Pas encore de compte ? Demande-le à l'administrateur : ouvre le menu en haut à gauche, puis Support ou BUY FILE.
-          </p>
+            <p class="fineprint" data-i18n="gate.fine">
+              Pas encore de compte ? Appuie sur « Créer un compte » : aucun e-mail n'est demandé.
+            </p>
+          </div>
+
+          <div class="gate-card gate-face gate-face-back" id="gate-register" aria-labelledby="register-title" aria-hidden="true" inert>
+            <p class="gate-kicker" data-i18n="reg.kicker">Nouveau compte</p>
+            <h2 id="register-title" data-i18n="reg.title">Créer un compte</h2>
+            <p class="gate-lede" data-i18n="reg.lede">
+              Choisis un nom et un mot de passe (6 caractères minimum). Ton compte est créé tout de
+              suite, sans e-mail, et tu entres directement dans l'application.
+            </p>
+            <form id="register-form" novalidate>
+              <label class="field-label" for="register-name" data-i18n="gate.name">Nom du compte</label>
+              <div class="gate-field">
+                <input
+                  id="register-name"
+                  name="name"
+                  data-i18n-ph="gate.namePh"
+                  type="text"
+                  autocomplete="username"
+                  inputmode="text"
+                  minlength="3"
+                  maxlength="24"
+                  placeholder="ton nom"
+                  required
+                >
+              </div>
+              <label class="field-label" for="register-password" data-i18n="gate.password">Mot de passe</label>
+              <div class="gate-field">
+                <input
+                  id="register-password"
+                  name="password"
+                  type="password"
+                  autocomplete="new-password"
+                  minlength="6"
+                  placeholder="••••••"
+                  required
+                >
+              </div>
+              <label class="field-label" for="register-confirm" data-i18n="reg.confirm">Confirmer le mot de passe</label>
+              <div class="gate-field">
+                <input
+                  id="register-confirm"
+                  name="confirm"
+                  type="password"
+                  autocomplete="new-password"
+                  minlength="6"
+                  placeholder="••••••"
+                  required
+                >
+              </div>
+              <p class="form-error" id="register-error" role="alert" hidden></p>
+              <button class="btn btn-primary btn-block" id="register-submit" type="submit">
+                <span id="register-submit-label" data-i18n="reg.submit">Créer mon compte et entrer</span>
+              </button>
+            </form>
+            <button class="btn btn-ghost btn-block gate-switch" id="gate-show-login" type="button">
+              <span data-i18n="reg.back">J'ai déjà un compte — Se connecter</span>
+            </button>
+            <p class="fineprint" data-i18n="reg.fine">
+              Aucun e-mail n'est demandé : juste un nom et un mot de passe.
+            </p>
+          </div>
         </div>
       </section>
 

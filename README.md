@@ -173,11 +173,17 @@ Tout le contenu du site est derrière une connexion **nom + mot de passe** (aucu
 aucun compte Google). Sans cookie de session valide, `/api/status` et `/api/pair` répondent
 `401` et la page n'affiche que l'écran de connexion.
 
-- **Créer un compte** : depuis Telegram (admin), `/adduser <nom> <motdepasse>` (nom 3–24
-  caractères : lettres, chiffres, `_ . -` ; mot de passe 6 caractères minimum). Ou définis
-  `SITE_ACCOUNTS="nom:motdepasse,…"` sur Railway : ces comptes sont créés au démarrage s'ils
-  n'existent pas encore. `/deluser <nom>` supprime un compte, `/users` liste les comptes,
-  leur statut de connexion au site et la discussion Telegram reliée.
+- **Créer un compte** : sur l'écran de connexion, le bouton **« Créer un compte »**
+  (« Create account » en anglais) retourne la carte et ouvre le formulaire d'inscription
+  (nom, mot de passe, confirmation — nom 3–24 caractères : lettres, chiffres, `_ . -` ;
+  mot de passe 6 caractères minimum). Le compte est créé par `POST /api/auth/register`
+  et la session s'ouvre tout de suite : l'utilisateur entre directement dans l'application
+  (jumelage WhatsApp, chaîne, BUY FILE, menu ☰…). Un nom déjà pris répond 409
+  « Ce nom est déjà pris. ». 20 inscriptions par IP toutes les 10 minutes maximum.
+  Un compte peut aussi être créé par l'admin : Telegram `/adduser <nom> <motdepasse>`,
+  ou `SITE_ACCOUNTS="nom:motdepasse,…"` sur Railway (créés au démarrage s'ils n'existent
+  pas encore). `/deluser <nom>` supprime un compte, `/users` liste les comptes, leur statut
+  de connexion au site et la discussion Telegram reliée.
 - **Comptes** : `data/accounts.json` (mots de passe hachés scrypt + sel, jetons de session
   aléatoires dont seul le SHA-256 est gardé). Session de 7 jours (cookie `mx_auth` HttpOnly,
   SameSite=Lax), 10 essais de connexion par IP toutes les 10 minutes maximum.

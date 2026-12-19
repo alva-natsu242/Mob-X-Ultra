@@ -42,6 +42,18 @@
   const loginError = $('login-error');
   const loginSubmit = $('login-submit');
   const loginSubmitLabel = $('login-submit-label');
+  const gateFlip = $('gate-flip');
+  const gateLogin = $('gate-login');
+  const gateRegister = $('gate-register');
+  const showRegisterBtn = $('gate-show-register');
+  const showLoginBtn = $('gate-show-login');
+  const registerForm = $('register-form');
+  const registerName = $('register-name');
+  const registerPassword = $('register-password');
+  const registerConfirm = $('register-confirm');
+  const registerError = $('register-error');
+  const registerSubmit = $('register-submit');
+  const registerSubmitLabel = $('register-submit-label');
   const whoName = $('who-name');
   const who = $('who');
   const menuToggle = $('menu-toggle');
@@ -66,13 +78,28 @@
       'nav.logout': 'Déconnexion',
       'gate.kicker': 'Accès réservé',
       'gate.title': 'Connexion',
-      'gate.lede': "Entre le nom et le mot de passe de ton compte. Aucun e-mail, aucun compte Google : l'accès est ouvert par l'administrateur.",
+      'gate.lede': 'Entre le nom et le mot de passe de ton compte. Aucun e-mail, aucun compte Google.',
       'gate.name': 'Nom du compte',
       'gate.namePh': 'ton nom',
       'gate.password': 'Mot de passe',
       'gate.submit': 'Entrer',
       'gate.submitting': 'Connexion…',
-      'gate.fine': "Pas encore de compte ? Demande-le à l'administrateur : ouvre le menu en haut à gauche, puis Support ou BUY FILE.",
+      'gate.fine': "Pas encore de compte ? Appuie sur « Créer un compte » : aucun e-mail n'est demandé.",
+      'gate.create': 'Créer un compte',
+      'reg.kicker': 'Nouveau compte',
+      'reg.title': 'Créer un compte',
+      'reg.lede': "Choisis un nom et un mot de passe (6 caractères minimum). Ton compte est créé tout de suite, sans e-mail, et tu entres directement dans l'application.",
+      'reg.confirm': 'Confirmer le mot de passe',
+      'reg.submit': 'Créer mon compte et entrer',
+      'reg.submitting': 'Création du compte…',
+      'reg.back': "J'ai déjà un compte — Se connecter",
+      'reg.fine': "Aucun e-mail n'est demandé : juste un nom et un mot de passe.",
+      'reg.mismatch': 'Les deux mots de passe ne sont pas identiques.',
+      'reg.badName': 'Nom invalide : 3 à 24 caractères (lettres, chiffres, _ . -).',
+      'reg.shortPass': 'Mot de passe trop court : 6 caractères minimum.',
+      'reg.taken': "Ce nom est déjà pris. Choisis-en un autre ou connecte-toi.",
+      'reg.failed': "Création du compte impossible pour le moment.",
+      'reg.welcome': 'Compte créé ! Bienvenue {name}',
       'login.shortName': 'Entre ton nom de compte (3 caractères minimum).',
       'login.shortPass': 'Entre ton mot de passe (6 caractères minimum).',
       'login.bad': 'Nom ou mot de passe incorrect.',
@@ -150,13 +177,28 @@
       'nav.logout': 'Log out',
       'gate.kicker': 'Restricted access',
       'gate.title': 'Login',
-      'gate.lede': 'Enter your account name and password. No email, no Google account: access is granted by the administrator.',
+      'gate.lede': 'Enter your account name and password. No email, no Google account.',
       'gate.name': 'Account name',
       'gate.namePh': 'your name',
       'gate.password': 'Password',
       'gate.submit': 'Log in',
       'gate.submitting': 'Logging in…',
-      'gate.fine': 'No account yet? Ask the administrator: open the menu at the top left, then Support or BUY FILE.',
+      'gate.fine': 'No account yet? Tap “Create account”: no email is needed.',
+      'gate.create': 'Create account',
+      'reg.kicker': 'New account',
+      'reg.title': 'Create account',
+      'reg.lede': 'Pick a name and a password (at least 6 characters). Your account is created right away, no email, and you go straight into the app.',
+      'reg.confirm': 'Confirm password',
+      'reg.submit': 'Create my account and enter',
+      'reg.submitting': 'Creating account…',
+      'reg.back': 'I already have an account — Log in',
+      'reg.fine': 'No email needed: just a name and a password.',
+      'reg.mismatch': 'The two passwords do not match.',
+      'reg.badName': 'Invalid name: 3 to 24 characters (letters, digits, _ . -).',
+      'reg.shortPass': 'Password too short: 6 characters minimum.',
+      'reg.taken': 'This name is already taken. Pick another one or log in.',
+      'reg.failed': 'Account creation is not possible right now.',
+      'reg.welcome': 'Account created! Welcome {name}',
       'login.shortName': 'Enter your account name (at least 3 characters).',
       'login.shortPass': 'Enter your password (at least 6 characters).',
       'login.bad': 'Incorrect name or password.',
@@ -247,6 +289,9 @@
     [/^Limite atteinte/i, 'err.limit'],
     [/^Connexion requise/i, 'login.required'],
     [/^Trop de tentatives/i, 'err.tooMany'],
+    [/^Ce nom est déjà pris/i, 'reg.taken'],
+    [/^Nom invalide/i, 'reg.badName'],
+    [/^Mot de passe trop court/i, 'reg.shortPass'],
   ];
 
   function serverError(text) {
@@ -276,6 +321,8 @@
     if (pill && pillLabel) pillLabel.textContent = t(`state.${pill.dataset.state || 'idle'}`);
     if (!busy && pairSubmitLabel) pairSubmitLabel.textContent = t('form.submit');
     if (!loginBusy && loginSubmitLabel) loginSubmitLabel.textContent = t('gate.submit');
+    if (!registerBusy && registerSubmitLabel) registerSubmitLabel.textContent = t('reg.submit');
+    if (gate && !gate.hidden) syncGateHeight();
     if (!newCodeBtn.disabled) newCodeBtn.textContent = t('code.new');
     if (dialog && dialog.open && dialogTitle) dialogTitle.textContent = t(dialogBuy.hidden ? 'dialog.support' : 'dialog.buy');
   }
@@ -537,10 +584,44 @@
     if (who) who.hidden = true;
     if (menuToggle) menuToggle.hidden = true;
     if (gate) gate.hidden = false;
+    setGateMode('login');
     currentView = null;
     showLoginError(message || '');
     if (loginPassword) loginPassword.value = '';
     if (loginName && !loginName.value) loginName.focus({ preventScroll: true });
+  }
+
+  /* ── carte qui se retourne : « Connexion » ⇄ « Créer un compte » ──────── */
+
+  function showRegisterError(message) {
+    if (!registerError) return;
+    const text = message ? errorText(message, '') : '';
+    registerError.textContent = text;
+    registerError.hidden = !text;
+  }
+
+  // La carte a deux faces de hauteurs différentes : on cale la hauteur du
+  // conteneur sur la face visible pour que la page ne saute pas.
+  function syncGateHeight() {
+    if (!gateFlip) return;
+    const face = gateMode === 'register' ? gateRegister : gateLogin;
+    if (face) gateFlip.style.height = `${face.offsetHeight}px`;
+  }
+
+  function setGateMode(mode) {
+    if (!gateFlip || !gateLogin || !gateRegister) return;
+    gateMode = mode === 'register' ? 'register' : 'login';
+    const flipped = gateMode === 'register';
+    gateFlip.classList.toggle('is-flipped', flipped);
+    gateLogin.classList.toggle('is-back', flipped);
+    gateRegister.classList.toggle('is-back', !flipped);
+    gateLogin.setAttribute('aria-hidden', flipped ? 'true' : 'false');
+    gateRegister.setAttribute('aria-hidden', flipped ? 'false' : 'true');
+    if (flipped) gateRegister.removeAttribute('inert');
+    else gateRegister.setAttribute('inert', '');
+    showLoginError('');
+    showRegisterError('');
+    syncGateHeight();
   }
 
   function showApp(user) {
@@ -609,6 +690,100 @@
       }
     });
   }
+
+  let gateMode = 'login';
+  let registerBusy = false;
+
+  if (showRegisterBtn) {
+    showRegisterBtn.addEventListener('click', () => {
+      if (gateMode === 'register') return;
+      registerPassword.value = '';
+      registerConfirm.value = '';
+      setGateMode('register');
+      if (registerName) {
+        registerName.value = String(loginName.value || '').trim() || registerName.value;
+        registerName.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  if (showLoginBtn) {
+    showLoginBtn.addEventListener('click', () => {
+      if (gateMode === 'login') return;
+      setGateMode('login');
+      if (loginName) loginName.focus({ preventScroll: true });
+    });
+  }
+
+  if (registerForm) {
+    registerForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (registerBusy) return;
+      const name = String(registerName.value || '').trim();
+      const password = String(registerPassword.value || '');
+      const confirm = String(registerConfirm.value || '');
+      if (name.length < 3) {
+        showRegisterError(t('login.shortName'));
+        registerName.focus();
+        return;
+      }
+      if (password.length < 6) {
+        showRegisterError(t('login.shortPass'));
+        registerPassword.focus();
+        return;
+      }
+      if (password !== confirm) {
+        showRegisterError(t('reg.mismatch'));
+        registerConfirm.focus();
+        registerConfirm.select();
+        return;
+      }
+      registerBusy = true;
+      registerSubmit.disabled = true;
+      registerSubmitLabel.textContent = t('reg.submitting');
+      showRegisterError('');
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ name, password }),
+        });
+        const data = await readJson(res);
+        if (!res.ok || !data || !data.ok) {
+          showRegisterError(
+            res.status === 409
+              ? t('reg.taken')
+              : data && data.error
+                ? serverError(data.error)
+                : res.status >= 500 || res.status === 404
+                  ? t('err.server')
+                  : t('reg.failed'),
+          );
+          if (res.status === 409) {
+            registerName.focus();
+            registerName.select();
+          }
+          return;
+        }
+        // Compte créé et connecté : on entre directement dans l'application
+        // (jumelage WhatsApp, chaîne, BUY FILE, menu ☰…).
+        registerPassword.value = '';
+        registerConfirm.value = '';
+        loginPassword.value = '';
+        showApp(data.user);
+        toast(t('reg.welcome', { name: (data.user && data.user.name) || name }));
+      } catch {
+        showRegisterError(t('login.offline'));
+      } finally {
+        registerBusy = false;
+        registerSubmit.disabled = false;
+        registerSubmitLabel.textContent = t('reg.submit');
+      }
+    });
+  }
+
+  window.addEventListener('resize', syncGateHeight);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(syncGateHeight).catch(() => {});
 
   if (logoutBtn) {
     logoutBtn.addEventListener('click', async () => {
@@ -834,6 +1009,7 @@
       if (errBanner) errBanner.hidden = true;
       showFormError('');
       showLoginError('');
+      showRegisterError('');
       applyLang(next);
     });
   }

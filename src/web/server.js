@@ -8,6 +8,7 @@
  *   GET  /healthz                          état pour Railway (compteurs)
  *   GET  /api/auth/me                      compte connecté (ou null)
  *   POST /api/auth/login  { name, password }  connexion (nom + mot de passe) → cookie HttpOnly
+ *   POST /api/auth/register { name, password }  création libre d'un compte → cookie HttpOnly
  *   POST /api/auth/logout                  déconnexion (cookie effacé)
  *   GET  /api/status[?attempt=<id>]        état de LA tentative de jumelage du visiteur (connecté)
  *   POST /api/pair            { number }   demande un code pour ce numéro (connecté)
@@ -29,6 +30,8 @@ const { Accounts } = require('../accounts');
 const AUTH_COOKIE = 'mx_auth';
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 10;
+// Inscriptions : 20 créations (réussies ou non) par IP / 10 min.
+const REGISTER_MAX_PER_WINDOW = 20;
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -185,6 +188,23 @@ function createServer({ manager, logger, accounts }) {
 
   // Limitation des essais de connexion : LOGIN_MAX_ATTEMPTS par IP / 10 min.
   const loginAttempts = new Map();
+  // Limitation des inscriptions : REGISTER_MAX_PER_WINDOW par IP / 10 min.
+  const registerAttempts = new Map();
+
+  function tooManyRegistrations(ip) {
+    const now = Date.now();
+    const entry = registerAttempts.get(ip);
+    if (!entry || entry.resetAt <= now) {
+      registerAttempts.set(ip, { count: 0, resetAt: now + LOGIN_WINDOW_MS });
+      return false;
+    }
+    return entry.count >= REGISTER_MAX_PER_WINDOW;
+  }
+
+  function noteRegistration(ip) {
+    const entry = registerAttempts.get(ip);
+    if (entry) entry.count += 1;
+  }
 
   function clientIp(req) {
     const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -262,6 +282,22 @@ function createServer({ manager, logger, accounts }) {
       clearLoginAttempts(ip);
       res.setHeader('Set-Cookie', authCookie(session.token, session.maxAgeSeconds));
       return sendJson(res, 200, { ok: true, user: { name: session.user.name } });
+    }
+
+    if (pathname === '/api/auth/register') {
+      const ip = clientIp(req);
+      if (tooManyRegistrations(ip)) {
+        return sendJson(res, 429, { ok: false, error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+      }
+      noteRegistration(ip);
+      const created = auth.register(body.name, body.password);
+      if (!created.ok) {
+        const status = created.code === 'taken' ? 409 : 400;
+        return sendJson(res, status, { ok: false, code: created.code, error: created.error });
+      }
+      res.setHeader('Set-Cookie', authCookie(created.token, created.maxAgeSeconds));
+      logger.info(`Nouveau compte créé : « ${created.user.name} ».`);
+      return sendJson(res, 201, { ok: true, user: { name: created.user.name } });
     }
 
     if (pathname === '/api/auth/logout') {

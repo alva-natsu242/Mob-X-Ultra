@@ -443,6 +443,15 @@ svg {
   padding: clamp(30px, 7vw, 84px) 0;
 }
 
+/* Carte qui se retourne : face « Connexion » / face « Créer un compte ». */
+.gate-flip {
+  position: relative;
+  width: min(100%, 430px);
+  perspective: 1800px;
+  transition: height 0.6s cubic-bezier(0.22, 0.8, 0.3, 1);
+  animation: rise 0.5s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
 .gate-card {
   width: min(100%, 430px);
   padding: clamp(24px, 4.2vw, 36px);
@@ -451,6 +460,54 @@ svg {
   background: var(--white);
   box-shadow: 0 34px 64px -32px rgba(10, 23, 64, 0.55), 0 2px 6px rgba(10, 23, 64, 0.06);
   animation: rise 0.5s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
+.gate-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform-origin: 50% 50%;
+  transition: transform 0.65s cubic-bezier(0.3, 0.72, 0.2, 1), opacity 0.4s ease;
+  animation: none;
+}
+
+.gate-face-front {
+  z-index: 2;
+  transform: rotateY(0deg);
+}
+
+.gate-face-back {
+  z-index: 1;
+  transform: rotateY(180deg);
+}
+
+.gate-flip.is-flipped .gate-face-front {
+  transform: rotateY(-180deg);
+}
+
+.gate-flip.is-flipped .gate-face-back {
+  transform: rotateY(0deg);
+}
+
+/* Face cachée (retournée) : ni clic, ni tabulation. */
+.gate-face.is-back {
+  pointer-events: none;
+}
+
+.gate-switch {
+  margin-top: 10px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--white);
+  color: var(--blue);
+}
+
+.gate-switch:hover {
+  background: var(--sky-soft);
+  border-color: var(--blue);
+  color: var(--blue-deep, var(--blue));
 }
 
 .gate-kicker {
@@ -1752,6 +1809,10 @@ dialog.sheet::backdrop {
 
   .gate-card {
     border-radius: 22px;
+  }
+
+  .gate .btn-block {
+    min-height: 48px;
   }
 
   .emblem {
