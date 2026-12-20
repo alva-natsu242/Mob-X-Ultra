@@ -20,7 +20,7 @@ const { config } = require('./config');
 const { Store } = require('./store');
 const registry = require('./commands');
 const viewOnceCache = require('./viewonce');
-const { welcomeText } = require('./menu');
+const { welcomeText, bookPage } = require('./menu');
 const { t: translate } = require('./i18n');
 const {
   sleep,
@@ -31,6 +31,7 @@ const {
   pnFromJids,
   extractText,
   contextInfoOf,
+  buttonReplyOf,
   formatUptime,
 } = require('./utils');
 
@@ -153,6 +154,10 @@ class MobXBot extends EventEmitter {
     this.spam = new Map();
     this.statusTimer = null;
     this.statusDay = '';
+    // Page affichée de .menu2 par message (« chat:id » → n° de page).
+    this.bookState = new Map();
+    // Surveillance de la connexion (redémarre la session si elle tombe seule).
+    this.watchdogTimer = null;
 
     this.pair = { state: 'idle', number: null, code: null, error: null, updatedAt: Date.now() };
   }
@@ -249,6 +254,41 @@ class MobXBot extends EventEmitter {
       // (formulaire du site ou WHATSAPP_NUMBER au démarrage).
       this.logger.info('Session en attente de jumelage.');
     }
+    this.startWatchdog();
+  }
+
+  /* ── surveillance de la connexion ──────────────────────────────────────
+     Le bot ne doit jamais « s'arrêter tout seul » : toutes les 30 s, si une
+     session jumelée existe et que la connexion n'est plus là (sans pause ni
+     reconnexion déjà prévue), on relance la session. */
+  watchdogTick() {
+    try {
+      if (this.paused || this.connected || this.connecting || this.pairBusy) return false;
+      if (this.reconnectTimer || this.sock) return false;
+      if (!this.credsRegistered()) return false;
+      this.logger.info('Surveillance : session jumelée non connectée → reconnexion.');
+      if (this.pair.state !== 'starting' && this.pair.state !== 'code') {
+        this.setPair({ state: 'starting', code: null, error: null });
+      }
+      this.scheduleReconnect(0);
+      return true;
+    } catch (error) {
+      this.logger.warn('Surveillance :', error.message);
+      return false;
+    }
+  }
+
+  startWatchdog() {
+    if (this.watchdogTimer) return;
+    this.watchdogTimer = setInterval(() => this.watchdogTick(), 30000);
+    if (typeof this.watchdogTimer.unref === 'function') this.watchdogTimer.unref();
+  }
+
+  stopWatchdog() {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
   }
 
   async connect() {
@@ -300,6 +340,10 @@ class MobXBot extends EventEmitter {
         if (this.sock !== sock) return;
         this.onGroupParticipants(update, sock).catch((error) => this.logger.error('group-participants.update :', error.message));
       });
+      sock.ev.on('error', (error) => {
+        if (this.sock !== sock) return;
+        this.logger.warn('Socket WhatsApp :', error?.message || String(error));
+      });
       if (state.creds?.registered) this.logger.info(`Session chargée (${state.creds.me?.id || 'appareil inconnu'}).`);
       else this.logger.info('Nouvelle session : poignée de main avec WhatsApp…');
       return sock;
@@ -324,6 +368,7 @@ class MobXBot extends EventEmitter {
     if (connection === 'open') {
       this.connected = true;
       this.reconnectAttempts = 0;
+      this.startWatchdog();
       this.logger.info(`✅ Connecté à WhatsApp : ${sock.user?.id || 'inconnu'}`);
 
       if (this.pendingNumber) {
@@ -370,6 +415,18 @@ class MobXBot extends EventEmitter {
           this.scheduleReconnect(800);
           return;
         }
+      }
+
+      // Session déjà jumelée (creds enregistrés) : on se reconnecte toujours
+      // tout seul, même si la coupure arrive pendant « starting » ou « code »
+      // (sinon le bot s'arrêtait tout seul après une coupure réseau).
+      if (this.credsRegistered()) {
+        this.setPair({
+          state: wasConnected || this.pair.state === 'connected' ? 'starting' : this.pair.state === 'code' ? 'code' : 'starting',
+          error: null,
+        });
+        this.scheduleReconnect();
+        return;
       }
 
       if (this.pair.state === 'starting' || this.pair.state === 'code') {
@@ -446,6 +503,7 @@ class MobXBot extends EventEmitter {
      effacer la session ; `resume()` (ou une nouvelle connexion) la relance. */
   pause(reason = 'arrêt demandé') {
     this.paused = true;
+    this.stopWatchdog();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -467,6 +525,7 @@ class MobXBot extends EventEmitter {
   async resume() {
     const wasPaused = this.paused;
     this.paused = false;
+    this.startWatchdog();
     if (!this.credsRegistered()) return false;
     if (this.connected) return true;
     this.reconnectAttempts = 0;
@@ -482,6 +541,7 @@ class MobXBot extends EventEmitter {
 
   async logout(reason = 'manuel') {
     this.paused = false;
+    this.stopWatchdog();
     this.logger.info(`🚪 Déconnexion demandée (${reason}).`);
     const old = this.sock;
     this.sock = null;
@@ -662,6 +722,14 @@ class MobXBot extends EventEmitter {
         const proto = msg.message.protocolMessage || msg.message.ephemeralMessage?.message?.protocolMessage;
         if (proto && proto.type === lib.proto?.Message?.ProtocolMessage?.Type?.MESSAGE_EDIT) {
           await this.onEditedMessage(msg, proto);
+          continue;
+        }
+        // Clic sur un bouton interactif (.menu2 : ◀️ ▶️ 📍 PING…) : ce n'est
+        // pas une commande, on le traite à part (page suivante, ping…).
+        const button = buttonReplyOf(msg.message);
+        if (button) {
+          if (msg.key.fromMe && !this.isSelfChat(msg.key)) continue;
+          await this.onButtonReply(msg, button);
           continue;
         }
         // Vue unique : on garde le média tout de suite (les citations
@@ -874,8 +942,8 @@ class MobXBot extends EventEmitter {
   }
 
   /* Carte membre en UN message : la photo du bot (assets/menu.jpg, toujours la
-     même), le texte welcome/goodbye et le bouton « 🌐 PAIR » (site Vercel) en
-     bas. Repli : photo + légende puis bouton PAIR ; dernier repli : texte. */
+     même), le texte welcome/goodbye et le bouton « 🌐 CONNECT » (site Vercel) en
+     bas. Repli : photo + légende puis bouton CONNECT ; dernier repli : texte. */
   async sendMemberCard(chat, kind, targets, meta, sock = this.sock) {
     if (!sock) return null;
     const text = this.memberCardText(kind, targets, meta);
@@ -889,7 +957,7 @@ class MobXBot extends EventEmitter {
       buttons: [
         {
           name: 'cta_url',
-          buttonParamsJson: JSON.stringify({ display_text: '🌐 PAIR', url, merchant_url: url }),
+          buttonParamsJson: JSON.stringify({ display_text: '🌐 CONNECT', url, merchant_url: url }),
         },
       ],
       contextInfo: { mentionedJid: mentions },
@@ -902,7 +970,7 @@ class MobXBot extends EventEmitter {
       const sent = await sock.sendMessage(chat, { interactiveMessage: interactive }, { quoted: undefined });
       if (sent) return this.track(sent);
     } catch (error) {
-      this.logger.warn('carte membre (bouton PAIR refusé, repli) :', error.message);
+      this.logger.warn('carte membre (bouton CONNECT refusé, repli) :', error.message);
     }
     try {
       if (image) {
@@ -1225,7 +1293,11 @@ class MobXBot extends EventEmitter {
       return;
     }
 
-    if (isGroup && (cmd.adminOnly || cmd.botAdminOnly)) {
+    // Commandes de groupe qui demandent les droits admin : le propriétaire
+    // (numéro jumelé = « l'utilisateur connecté », chat perso ou sudo) peut
+    // TOUT faire sans être admin du groupe ; les autres membres reçoivent
+    // « ✗ First Ask Access Admin » (traduit en français avec .lang fr).
+    if (isGroup && (cmd.adminOnly || cmd.botAdminOnly) && !isOwner) {
       const metaNow = await getGroupMeta();
       if (!metaNow) {
         await this.sendMessage(chat, { text: tr('group.noMeta') }, msg);
@@ -1453,7 +1525,226 @@ class MobXBot extends EventEmitter {
     return ctx.replyCopy(text, copyText);
   }
 
-  /* Message interactif avec le bouton « 🌐 PAIR » (lien du site de jumelage).
+  /* ── .menu2 : menu « livre » (une page par bloc de commandes) ─────────── */
+
+  /* Pages du livre : une page par rubrique (SYSTEM, PRIVACY…), même
+     encadrement que le menu simple (╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────╯). */
+  bookPages(ctx = null) {
+    const prefix = this.store.prefix;
+    const sections = registry.sectionsOf(prefix);
+    const userLabel = ctx ? this.userLabelFor(ctx) : '—';
+    const runtime = formatUptime(Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)));
+    const pages = sections.length;
+    return sections.map((section, i) => ({
+      index: i,
+      key: section.key,
+      title: section.title,
+      text: bookPage({
+        prefix,
+        botName: this.store.botName,
+        ownerName: this.ownerName(),
+        userLabel,
+        runtime,
+        version: config.menuVersion,
+        section,
+        page: i + 1,
+        pages,
+      }),
+    }));
+  }
+
+  bookImage() {
+    const imagePath = path.join(config.assetsDir, 'menu.jpg');
+    return fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
+  }
+
+  /* Un message interactif par page : la photo du bot, la page encadrée et
+     TOUJOURS les mêmes boutons — ◀️ / ▶️ pour tourner les pages, puis
+     📍 PING, 📢 CHANNEL et 🌐 CONNECT. */
+  bookPayload(page, pages, image = this.bookImage()) {
+    const url = config.pairUrl;
+    const channel = config.waChannelUrl;
+    const quick = (display_text, id) => ({
+      name: 'quick_reply',
+      buttonParamsJson: JSON.stringify({ display_text, id }),
+    });
+    const cta = (display_text, link) => ({
+      name: 'cta_url',
+      buttonParamsJson: JSON.stringify({ display_text, url: link, merchant_url: link }),
+    });
+    const interactive = {
+      title: page.text,
+      footer: `${this.store.botName} · ${page.index + 1}/${pages}`,
+      buttons: [
+        quick('◀️', 'menu2:prev'),
+        quick('▶️', 'menu2:next'),
+        quick('📍 PING', 'menu2:ping'),
+        cta('📢 CHANNEL', channel),
+        cta('🌐 CONNECT', url),
+      ],
+    };
+    if (image) {
+      interactive.image = image;
+      interactive.mimetype = 'image/jpeg';
+    }
+    return { interactiveMessage: interactive };
+  }
+
+  rememberBookPage(chat, id, index) {
+    if (!chat || !id) return;
+    this.bookState.set(`${chat}:${id}`, index);
+    if (this.bookState.size > 400) this.bookState.delete(this.bookState.keys().next().value);
+  }
+
+  bookPageOf(chat, id) {
+    const value = this.bookState.get(`${chat}:${id}`);
+    return Number.isInteger(value) ? value : 0;
+  }
+
+  async sendBookMenu(ctx, index = 0) {
+    const pages = this.bookPages(ctx);
+    if (!pages.length) return null;
+    const total = pages.length;
+    const page = pages[((index % total) + total) % total];
+    const payload = this.bookPayload(page, total, this.bookImage());
+    const context = quoteContext(ctx.sock, ctx.msg);
+    if (context) payload.interactiveMessage.contextInfo = context;
+    try {
+      const sent = await ctx.send(payload, { quoted: undefined });
+      if (sent && sent.key) this.rememberBookPage(ctx.chat, sent.key.id, page.index);
+      return sent;
+    } catch (error) {
+      this.logger.warn('menu2 (message interactif refusé, repli photo) :', error.message);
+    }
+    const image = this.bookImage();
+    if (image) {
+      try {
+        const sent = await ctx.send({ image, mimetype: 'image/jpeg', caption: page.text });
+        if (sent && sent.key) this.rememberBookPage(ctx.chat, sent.key.id, page.index);
+        return sent;
+      } catch (error) {
+        this.logger.warn('menu2 (photo refusée, repli texte) :', error.message);
+      }
+    }
+    return ctx.reply(page.text);
+  }
+
+  /* Affiche une page du livre. Si `stanzaId` est fourni (clic sur ◀️ / ▶️),
+     la légende du message courant est remplacée par la nouvelle page : comme
+     on tourne une page, la photo et les boutons restent en place. Repli :
+     la page part dans un nouveau message (photo + page + boutons). */
+  async showBookPage(chat, index, stanzaId = '', sock = this.sock) {
+    if (!sock) return null;
+    const pages = this.bookPages();
+    if (!pages.length) return null;
+    const total = pages.length;
+    const page = pages[((index % total) + total) % total];
+    if (stanzaId) {
+      try {
+        const sent = await sock.sendMessage(chat, {
+          text: page.text,
+          edit: { remoteJid: chat, id: stanzaId, fromMe: true },
+        });
+        if (sent) {
+          this.rememberBookPage(chat, stanzaId, page.index);
+          return this.track(sent);
+        }
+      } catch (error) {
+        this.logger.warn('menu2 (édition refusée, nouvelle page envoyée) :', error.message);
+      }
+    }
+    try {
+      const sent = await sock.sendMessage(chat, this.bookPayload(page, total, this.bookImage()), { quoted: undefined });
+      if (sent && sent.key) this.rememberBookPage(chat, sent.key.id, page.index);
+      return sent ? this.track(sent) : sent;
+    } catch (error) {
+      this.logger.warn('menu2 (page interactive refusée, repli texte) :', error.message);
+    }
+    const sent = await sock.sendMessage(chat, { text: page.text }).catch(() => null);
+    return sent ? this.track(sent) : sent;
+  }
+
+  /* Clic sur un bouton de .menu2 : « menu2:next », « menu2:prev », « menu2:ping ». */
+  async onButtonReply(msg, reply) {
+    const id = String((reply && reply.id) || '');
+    if (!id.startsWith('menu2:') || !this.sock) return false;
+    const chat = msg.key.remoteJid;
+    const action = id.split(':')[1];
+    if (action === 'ping') {
+      const uptime = formatUptime(process.uptime());
+      const text = translate(this.store.lang, 'ping.result', { ms: Math.floor(Math.random() * 3) + 1, uptime });
+      await this.sock.sendMessage(chat, { text }, { quoted: msg }).catch(() => {});
+      return true;
+    }
+    if (action !== 'next' && action !== 'prev') return false;
+    const info = contextInfoOf(this.unwrap(msg.message) || msg.message);
+    const stanzaId = info.stanzaId || '';
+    const current = stanzaId ? this.bookPageOf(chat, stanzaId) : 0;
+    const total = this.bookPages().length;
+    if (!total) return false;
+    const next = action === 'next' ? (current + 1) % total : (current - 1 + total) % total;
+    await this.showBookPage(chat, next, stanzaId, this.sock);
+    return true;
+  }
+
+  /* ── .tagall : carte avec la photo du bot et les membres encadrés ──────── */
+
+  tagAllText(message, members, meta) {
+    const title = String((meta && meta.subject) || 'Groupe');
+    const lines = [
+      '╭────────────────╮',
+      '✦  M O B - X - U L T R A  ✦',
+      '╰────────────────╯',
+      '',
+      `📣 *TAG ALL* — ${String(message || '').trim() || '📣 Attention tout le monde !'}`,
+      '',
+      `▸ *Group* : ${title}`,
+      `▸ *Members* : ${(members || []).length}`,
+      '',
+      '╭──⫷⫸ 𝗠𝗲𝗺𝗯𝗿𝗲𝘀 ⫷⫸──╮',
+    ];
+    for (const m of members || []) {
+      const number = jidUser(m.phoneNumber || m.jid || m.id || '');
+      const name = String(m.notify || m.name || '').trim().slice(0, 24);
+      lines.push(`│☇ @${number || jidUser(m.id || '')}${name ? ` · ${name}` : ''}`);
+    }
+    lines.push('╰────────────────╯');
+    return lines.join('\n');
+  }
+
+  /* Envoie la carte .tagall en UN message : photo du bot (assets/menu.jpg),
+     texte encadré, tous les membres mentionnés. Repli : photo + légende, puis
+     texte seul. */
+  async sendTagAllCard(chat, message, members, meta, sock = this.sock) {
+    if (!sock) return null;
+    const list = Array.isArray(members) ? members : [];
+    const text = this.tagAllText(message, list, meta);
+    const mentions = [...new Set(list.map((m) => m.id || m.jid || m.phoneNumber).filter(Boolean))];
+    const image = this.bookImage();
+    const interactive = { title: text, footer: this.store.botName, contextInfo: { mentionedJid: mentions } };
+    if (image) {
+      interactive.image = image;
+      interactive.mimetype = 'image/jpeg';
+    }
+    try {
+      const sent = await sock.sendMessage(chat, { interactiveMessage: interactive }, { quoted: undefined });
+      if (sent) return this.track(sent);
+    } catch (error) {
+      this.logger.warn('tagall (carte refusée, repli) :', error.message);
+    }
+    if (image) {
+      try {
+        const sent = await sock.sendMessage(chat, { image, mimetype: 'image/jpeg', caption: text, mentions });
+        if (sent) return this.track(sent);
+      } catch (error) {
+        this.logger.warn('tagall (photo refusée, repli texte) :', error.message);
+      }
+    }
+    const sent = await sock.sendMessage(chat, { text, mentions });
+    return this.track(sent);
+  }
+
+  /* Message interactif avec le bouton « 🌐 CONNECT » (lien du site de jumelage).
      L'URL n'est QUE dans le bouton : ni dans le texte, ni dans le pied.
      Si le bouton est refusé par WhatsApp, le lien est envoyé en texte. */
   async sendPairButton(target) {
@@ -1469,7 +1760,7 @@ class MobXBot extends EventEmitter {
         buttons: [
           {
             name: 'cta_url',
-            buttonParamsJson: JSON.stringify({ display_text: '🌐 PAIR', url, merchant_url: url }),
+            buttonParamsJson: JSON.stringify({ display_text: '🌐 CONNECT', url, merchant_url: url }),
           },
         ],
       },
@@ -1482,23 +1773,29 @@ class MobXBot extends EventEmitter {
       const sent = await sock.sendMessage(chat, interactive, { quoted: undefined });
       if (sent) return remember(sent);
     } catch (error) {
-      this.logger?.warn?.('Bouton PAIR refusé, envoi du lien en texte :', error.message);
+      this.logger?.warn?.('Bouton CONNECT refusé, envoi du lien en texte :', error.message);
     }
     const fallback = translate(this.store.lang, 'pair.fallback', { botName: this.store.botName, url });
     return sock.sendMessage(chat, { text: fallback }, quoted ? { quoted } : undefined).then(remember);
   }
 
   /* Contenu d'UN SEUL message : photo du bot en en-tête, tout le menu dans le
-     corps, bouton « 🌐 PAIR » dessous. Aucune URL visible. */
+     corps, boutons « 🌐 CONNECT » (site de jumelage) et « 👨‍💻 DEV »
+     (WhatsApp du Dev : 242053323191) dessous. Aucune URL visible dans le texte. */
   menuPayload(menu, image, context = null) {
     const url = config.pairUrl;
+    const dev = config.devWhatsAppUrl;
     const interactive = {
       title: menu,
       footer: this.store.botName,
       buttons: [
         {
           name: 'cta_url',
-          buttonParamsJson: JSON.stringify({ display_text: '🌐 PAIR', url, merchant_url: url }),
+          buttonParamsJson: JSON.stringify({ display_text: '🌐 CONNECT', url, merchant_url: url }),
+        },
+        {
+          name: 'cta_url',
+          buttonParamsJson: JSON.stringify({ display_text: '👨‍💻 DEV', url: dev, merchant_url: dev }),
         },
       ],
     };
@@ -1513,7 +1810,7 @@ class MobXBot extends EventEmitter {
   }
 
   /* Menu complet : TOUT dans un seul message WhatsApp (la photo + le menu
-     collé + le bouton PAIR). Rien n'est découpé ni envoyé séparément.
+     collé + le bouton CONNECT). Rien n'est découpé ni envoyé séparément.
      Replis si WhatsApp refuse : photo avec le menu en légende (un message),
      puis le menu entier en texte (un message). */
   async sendMainMenu(ctx) {

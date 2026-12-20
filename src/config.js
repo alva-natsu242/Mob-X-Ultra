@@ -120,8 +120,10 @@ const config = {
   // Version courte affichée dans le menu (2.0).
   menuVersion: String(pkg.version || '2.0.0').split('.').slice(0, 2).join('.'),
   // Lien du site de jumelage déployé sur Vercel : c'est l'URL du bouton
-  // « 🌐 PAIR » en bas du menu. Mets PAIR_URL sur Railway/Vercel après le déploiement.
+  // « 🌐 CONNECT » en bas du menu. Mets PAIR_URL sur Railway/Vercel après le déploiement.
   pairUrl: (process.env.PAIR_URL || 'https://mob-x-ultra.vercel.app').replace(/\/+$/, ''),
+  // Numéro WhatsApp du Dev (bouton « 👨‍💻 DEV » du menu, lien wa.me).
+  devWhatsAppUrl: (process.env.DEV_WHATSAPP_URL || 'https://wa.me/242053323191').trim(),
 
   // ── Téléchargements (cascade : davidcyril → drextrash → cobalt) ──────────
   // Clé de l'API davidcyril (facultative) envoyée dans l'en-tête X-API-Key.

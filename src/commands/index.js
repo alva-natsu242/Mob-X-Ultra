@@ -12,6 +12,9 @@
 const system = require('./system');
 const privacy = require('./privacy');
 const media = require('./media');
+const audio = require('./audio');
+const converter = require('./converter');
+const logo = require('./logo');
 const group = require('./group');
 const ai = require('./ai');
 const personal = require('./personal');
@@ -27,6 +30,9 @@ const modules = [
   ...system,
   ...privacy,
   ...media,
+  ...audio,
+  ...converter,
+  ...logo,
   ...group,
   ...ai,
   ...personal,
@@ -69,7 +75,7 @@ const all = modules;
    gardent leurs propres règles adminOnly / botAdminOnly). Toutes les autres
    commandes répondent « Owner Only » à un non-propriétaire. */
 const PUBLIC = new Set([
-  'menu', 'help', 'ping', 'runtime', 'uptime', 'botinfo', 'infobot', 'list', 'owner', 'pair', 'connect', 'bugreport',
+  'menu', 'menu2', 'help', 'ping', 'runtime', 'uptime', 'botinfo', 'infobot', 'list', 'owner', 'pair', 'connect', 'bugreport',
 ]);
 
 function isPublic(cmd) {

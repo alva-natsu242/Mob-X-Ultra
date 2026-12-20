@@ -99,7 +99,8 @@ async function main() {
   assert(new Set(names).size === names.length, 'aucun nom en double');
   assert(registry.all.length === names.length, 'all = modules (menu compté une seule fois)');
   const counts = registry.counts();
-  const expected = { system: 25, privacy: 41, chat: 11, media: 24, group: 35, ai: 25, personal: 20, game: 6, fun: 10, compliment: 6 };
+  const expected = { system: 26, privacy: 41, chat: 11, media: 24, audio: 21, converter: 29, logo: 41, group: 35, ai: 25, personal: 20, game: 6, fun: 10, compliment: 6 };
+  assert(Object.keys(counts).length === Object.keys(expected).length, 'aucune rubrique hors menu (toutes dans CATEGORIES)');
   for (const [key, count] of Object.entries(expected)) {
     assert(counts[key] === count, `${key} : ${count} commandes (${counts[key]})`);
   }
@@ -124,6 +125,9 @@ async function main() {
     privacy: ['autoreact', 'mode', 'setprefix', 'mypp', 'block', 'addsudo', 'postch', 'schedulestatus'],
     chat: ['archive', 'chatpin', 'info', 'forward', 'edit', 'markread', 'read', 'unmutechat'],
     media: ['sticker', 'qrcode', 'save', 'vv', 'lyrics', 'tiktok', 'shorturl', 'save'],
+    audio: ['bass', '8d', 'nightcore', 'robot'],
+    converter: ['ttp', 'brat', 'attp', 'emojimix', 'getpp', 'tgsticker'],
+    logo: ['logomaker', 'gfx', 'gfx2', 'neon'],
     group: ['add', 'join', 'listgc', 'kick', 'grouplink', 'welcome', 'goodbye', 'del', 'kickall', 'kickall2', 'approuveall'],
     ai: ['photo', 'ai', 'imagine', 'sora'],
     personal: ['calculate', 'genpass', 'base64', 'aza', 'url', 'usagetip', 'swgcmusic', 'lastseen', 'weather', 'translate', 'idch', 'onwa'],
@@ -155,7 +159,7 @@ async function main() {
   const main = registry.getMainMenu(ctx);
   assert(main.startsWith('╭────────────────╮\n> ✦  M O B - X - U L T R A  ✦\n> .\n> ▸ User : '), 'en-tête du menu conforme au modèle');
   assert(main.includes('> ▸ Owner : natsu') && main.includes('> ▸ Botnam : MobXUltra') && main.includes('> ▸ Runtime : ') && main.includes('> ▸ Version : 2.0'), 'lignes Owner / Botnam / Runtime / Version 2.0');
-  for (const title of ['𝗦𝘆𝘀𝘁𝗲𝗺', '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', '𝗖𝗵𝗮𝘁', '𝗠𝗲𝗱𝗶𝗮', '𝗚𝗿𝗼𝘂𝗽', 'AI', '𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹', '𝗚𝗮𝗺𝗲', '𝗔𝗱𝘃𝗲𝗿', '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁']) {
+  for (const title of ['𝗦𝘆𝘀𝘁𝗲𝗺', '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', '𝗖𝗵𝗮𝘁', '𝗠𝗲𝗱𝗶𝗮', '𝗔𝘂𝗱𝗶𝗼', '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', '𝗟𝗼𝗴𝗼', '𝗚𝗿𝗼𝘂𝗽', 'AI', '𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹', '𝗚𝗮𝗺𝗲', '𝗔𝗱𝘃𝗲𝗿', '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁']) {
     assert(main.includes(`╭──⫷⫸ ${title} ⫷⫸──╮`), `bloc ${title} présent`);
   }
   assert(main.includes('│☇ .ping') && main.includes('│☇ .hug') && main.includes('│☇ .tiktok/tt'), 'les commandes sont listées sous la forme « │☇ .nom »');
@@ -534,11 +538,18 @@ async function main() {
       !/vercel\.app|https?:\/\//i.test(menuBody) && !/https?:\/\//i.test(menuMsg?.footer || ''),
       'aucun lien visible dans le menu ni dans le pied du message',
     );
+    const menuButtons = (menuMsg?.buttons || []).map((b) => ({ name: b.name, ...JSON.parse(b.buttonParamsJson) }));
     assert(
-      menuMsg?.buttons?.[0]?.name === 'cta_url' &&
-        menuMsg.buttons[0].buttonParamsJson.includes(config.pairUrl) &&
-        config.pairUrl === 'https://mob-x-ultra.vercel.app',
-      'bouton 🌐 PAIR dans le même message (lien seulement dans le bouton)',
+      menuButtons.length === 2 &&
+        menuButtons[0].name === 'cta_url' &&
+        menuButtons[0].display_text === '🌐 CONNECT' &&
+        menuButtons[0].url === config.pairUrl &&
+        config.pairUrl === 'https://mob-x-ultra.vercel.app' &&
+        menuButtons[1].name === 'cta_url' &&
+        menuButtons[1].display_text === '👨‍💻 DEV' &&
+        menuButtons[1].url === config.devWhatsAppUrl &&
+        config.devWhatsAppUrl === 'https://wa.me/242053323191',
+      '.menu : boutons « 🌐 CONNECT » (site de jumelage) et « 👨‍💻 DEV » (WhatsApp 242053323191) dans le même message',
     );
 
     // Citation : le menu interactif cite le message reçu (« Vous : .menu »).
@@ -655,7 +666,7 @@ async function main() {
       '.ping reste accessible à tout le monde',
     );
     assert(
-      ['menu', 'help', 'ping', 'uptime', 'runtime', 'botinfo', 'infobot', 'list', 'owner', 'pair', 'connect', 'bugreport'].every((n) => registryPublic.isPublic(registryPublic.get(n))) &&
+      ['menu', 'menu2', 'help', 'ping', 'uptime', 'runtime', 'botinfo', 'infobot', 'list', 'owner', 'pair', 'connect', 'bugreport'].every((n) => registryPublic.isPublic(registryPublic.get(n))) &&
         !registryPublic.isPublic(registryPublic.get('genpass')) &&
         !registryPublic.isPublic(registryPublic.get('sticker')) &&
         registryPublic.counts().group === 35,
@@ -853,6 +864,307 @@ async function main() {
         !sent[0].content.image,
       'sendWelcome : texte seul, sans image',
     );
+
+  /* 5f. .menu2 (livre), .tagall, permissions de groupe, stabilité ------ */
+  section('Menu livre (.menu2), .tagall, permissions et stabilité');
+  {
+    bot.sock.sendMessage = realSend;
+    assert(fs.existsSync(path.join(config.assetsDir, 'menu.jpg')), 'photo du bot (assets/menu.jpg) présente pour .menu2 et .tagall');
+
+    // ── .menu2 : page 1 = SYSTEM, photo + 5 boutons ──
+    sent.length = 0;
+    await bot.handleMessage(
+      {
+        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK1' },
+        message: { conversation: '.menu2' },
+      },
+      { selfChat: true },
+    );
+    const bookMsg = sent[0]?.content?.interactiveMessage;
+    const bookTitle = bookMsg?.title || '';
+    const bookBtns = (bookMsg?.buttons || []).map((b) => ({ name: b.name, ...JSON.parse(b.buttonParamsJson) }));
+    const bookBtn = (label) => bookBtns.find((b) => b.display_text === label);
+    assert(
+      sent.length === 1 &&
+        Boolean(bookMsg) &&
+        Buffer.isBuffer(bookMsg.image) &&
+        bookMsg.image.equals(fs.readFileSync(path.join(config.assetsDir, 'menu.jpg'))) &&
+        /M O B - X - U L T R A/.test(bookTitle) &&
+        /Page : 1\/\d+ — 𝗦𝘆𝘀𝘁𝗲𝗺/.test(bookTitle) &&
+        /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(bookTitle) &&
+        /│☇ \.ping/.test(bookTitle) &&
+        bookTitle.trimEnd().endsWith('╰────────────────╯'),
+      '.menu2 : un message par page — photo du bot + bloc SYSTEM encadré comme le menu simple',
+    );
+    assert(
+      bookBtns.length === 5 &&
+        bookBtn('◀️')?.name === 'quick_reply' && bookBtn('◀️')?.id === 'menu2:prev' &&
+        bookBtn('▶️')?.name === 'quick_reply' && bookBtn('▶️')?.id === 'menu2:next' &&
+        bookBtn('📍 PING')?.name === 'quick_reply' && bookBtn('📍 PING')?.id === 'menu2:ping' &&
+        bookBtn('📢 CHANNEL')?.name === 'cta_url' && bookBtn('📢 CHANNEL')?.url === config.waChannelUrl &&
+        bookBtn('🌐 CONNECT')?.name === 'cta_url' && bookBtn('🌐 CONNECT')?.url === config.pairUrl,
+      '.menu2 : boutons ◀️ ▶️ 📍 PING (quick_reply) + 📢 CHANNEL et 🌐 CONNECT (liens)',
+    );
+    assert(!/https?:\/\//i.test(bookTitle) && !/https?:\/\//i.test(bookMsg?.footer || ''), '.menu2 : aucune URL visible dans la page ni dans le pied');
+
+    // Toutes les pages : une page par bloc, toutes les commandes, dont AUDIO / CONVERTER / LOGO.
+    const pages = bot.bookPages();
+    const pageIndex = (key) => pages.findIndex((pg) => pg.key === key);
+    assert(
+      pages.length === registry.ORDER.length &&
+        pages.every((pg, i) => pg.text.includes(`Page : ${i + 1}/${pages.length}`)) &&
+        ['audio', 'converter', 'logo'].every((k) => pageIndex(k) > 0 && pages[pageIndex(k)].title === registry.CATEGORIES[k].title && pages[pageIndex(k)].text.includes('╭──⫷⫸ ' + registry.CATEGORIES[k].title + ' ⫷⫸──╮')),
+      '.menu2 : une page par bloc dans l\'ordre, dont AUDIO, CONVERTER et LOGO (avec leurs commandes)',
+    );
+    const allBook = pages.map((pg) => pg.text).join('\n');
+    const absentBook = registry.list().filter((cmd) => !allBook.includes(`│☇ .${cmd.menuLabel || cmd.name}`)).map((cmd) => cmd.name);
+    assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent sur les pages', absentBook.slice(0, 8).join(', '));
+    const menuBodyNow = registry.getMainMenu(ctx);
+    assert(['𝗔𝘂𝗱𝗶𝗼', '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', '𝗟𝗼𝗴𝗼'].every((t) => menuBodyNow.includes(`╭──⫷⫸ ${t} ⫷⫸──╮`)), '.menu : les nouveaux modules AUDIO, CONVERTER et LOGO sont visibles');
+
+    // Clic sur ▶️ : la page suivante (PRIVACY) remplace la légende du message courant.
+    const bookResult = sent[0].result;
+    const btnMessage = (id, label) => ({
+      key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: `BTN-${id}`, participant: '242060000001@s.whatsapp.net' },
+      message: {
+        interactiveResponseMessage: {
+          body: { text: label },
+          nativeFlowResponseMessage: { name: 'menu_click', paramsJson: JSON.stringify({ id }) },
+          contextInfo: { stanzaId: bookResult.key.id, participant: '242060000001@s.whatsapp.net' },
+        },
+      },
+    });
+    sent.length = 0;
+    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:next', '▶️')] });
+    const editReq = sent.find((m) => m.content.edit);
+    const wantPrivacy = pages[pageIndex('privacy')];
+    assert(
+      sent.length === 1 &&
+        Boolean(editReq) &&
+        editReq.content.edit.id === bookResult.key.id &&
+        editReq.content.edit.remoteJid === '242060000001@s.whatsapp.net' &&
+        editReq.content.text === wantPrivacy.text,
+      '.menu2 : clic ▶️ → page suivante (PRIVACY) par édition de la légende (même message)',
+    );
+
+    // Clic sur ◀️ : retour à la page 1 (SYSTEM), puis ◀️ encore → dernière page (défilement circulaire).
+    sent.length = 0;
+    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:prev', '◀️')] });
+    const prevEdit = sent.find((m) => m.content.edit);
+    assert(
+      sent.length === 1 && Boolean(prevEdit) && prevEdit.content.text === pages[0].text,
+      '.menu2 : clic ◀️ depuis la page 2 → page 1 (SYSTEM)',
+    );
+    sent.length = 0;
+    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:prev', '◀️')] });
+    const wrapEdit = sent.find((m) => m.content.edit);
+    assert(
+      sent.length === 1 && Boolean(wrapEdit) && wrapEdit.content.text === pages[pages.length - 1].text,
+      '.menu2 : clic ◀️ depuis la page 1 → dernière page (défilement circulaire)',
+    );
+
+    // Clic sur 📍 PING : réponse Pong.
+    sent.length = 0;
+    await bot.onMessagesUpsert({
+      type: 'notify',
+      messages: [
+        {
+          key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BTN-PING', participant: '242060000001@s.whatsapp.net' },
+          message: {
+            interactiveResponseMessage: {
+              body: { text: '📍 PING' },
+              nativeFlowResponseMessage: { name: 'menu_click', paramsJson: JSON.stringify({ id: 'menu2:ping' }) },
+            },
+          },
+        },
+      ],
+    });
+    const pingReply = sent.map((m) => m.content.text || '').join('\n');
+    assert(sent.length === 1 && /Pong/.test(pingReply) && !/menu2:/.test(pingReply), '.menu2 : clic 📍 PING → réponse Pong');
+
+    // Repli : si l'édition de légende est refusée, la page part dans un nouveau message interactif.
+    sent.length = 0;
+    bot.sock.sendMessage = async (jid, content, options) => {
+      if (content.edit) throw new Error('édition refusée');
+      return realSend(jid, content, options);
+    };
+    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:next', '▶️')] });
+    bot.sock.sendMessage = realSend;
+    assert(
+      sent.length === 1 && Boolean(sent[0].content.interactiveMessage) && /Page : \d+\/\d+/.test(sent[0].content.interactiveMessage.title || ''),
+      '.menu2 : édition refusée → nouvelle page envoyée (photo + boutons)',
+    );
+
+    // ── .tagall : carte photo + membres encadrés et mentionnés (même non-admin) ──
+    const groupJid = '120363000000222222@g.us';
+    const adminJid = '242060000002@s.whatsapp.net';
+    const memberJid = '242060000003@s.whatsapp.net';
+    const otherJid = '242060000004@s.whatsapp.net';
+    const groupMeta = {
+      id: groupJid,
+      subject: 'Groupe Test',
+      desc: 'Groupe de test',
+      owner: adminJid,
+      participants: [
+        { id: adminJid, admin: 'superadmin' },
+        { id: memberJid, admin: null },
+        { id: otherJid, admin: null },
+      ],
+    };
+    bot.sock.groupMetadata = async () => groupMeta;
+    const participantUpdates = [];
+    bot.sock.groupParticipantsUpdate = async (jid, targets, action) => {
+      participantUpdates.push({ jid, targets, action });
+      return targets.map((t) => ({ jid: t, status: '200' }));
+    };
+    const groupMsg = (id, from, text) => ({
+      key: { remoteJid: groupJid, fromMe: from === '242060000001', id, participant: from },
+      message: { conversation: text },
+    });
+
+    sent.length = 0;
+    await bot.handleMessage(groupMsg('BAE5TAGALL', memberJid, '.tagall Alerte générale'));
+    const tagCard = sent[0]?.content?.interactiveMessage;
+    const tagText = tagCard?.title || '';
+    const tagMentions = tagCard?.contextInfo?.mentionedJid || [];
+    assert(
+      sent.length === 1 &&
+        Boolean(tagCard) &&
+        Buffer.isBuffer(tagCard.image) &&
+        /M O B - X - U L T R A/.test(tagText) &&
+        /Alerte générale/.test(tagText) &&
+        /╭──⫷⫸ 𝗠𝗲𝗺𝗯𝗿𝗲𝘀 ⫷⫸──╮/.test(tagText) &&
+        /│☇ @242060000002/.test(tagText) && /│☇ @242060000003/.test(tagText) && /│☇ @242060000004/.test(tagText) &&
+        tagText.trimEnd().endsWith('╰────────────────╯') &&
+        [adminJid, memberJid, otherJid].every((j) => tagMentions.includes(j)),
+      '.tagall : carte photo du bot + membres encadrés (│☇ @numéro) et tous mentionnés, même par un non-admin',
+    );
+    assert(sent[0].jid === groupJid, '.tagall : carte envoyée dans le groupe');
+
+    // ── permissions de groupe ──
+    // 1) non-admin sur une commande admin (.kick) → « ✗ First Ask Access Admin » (en) / traduction (fr).
+    bot.store.lang = 'en';
+    sent.length = 0;
+    await bot.handleMessage(groupMsg('BAE5KICK1', memberJid, '.kick 242060000004'));
+    const kickEn = sent.map((m) => m.content.text || '').join('\n');
+    assert(
+      sent.length === 1 && kickEn.includes('✗ First Ask Access Admin') && participantUpdates.length === 0,
+      'permissions : un non-admin reçoit « ✗ First Ask Access Admin » sur .kick (aucune action)',
+    );
+    bot.store.lang = 'fr';
+    sent.length = 0;
+    await bot.handleMessage(groupMsg('BAE5KICK2', memberJid, '.kick 242060000004'));
+    const kickFr = sent.map((m) => m.content.text || '').join('\n');
+    assert(
+      sent.length === 1 && kickFr === i18n.t('fr', 'perm.groupAdmin') && kickFr !== i18n.t('en', 'perm.groupAdmin') && participantUpdates.length === 0,
+      'permissions : message traduit en français quand .lang fr (et différent en anglais)',
+    );
+
+    // 2) le propriétaire connecté (numéro jumelé) n'est PAS admin du groupe mais peut tout faire.
+    sent.length = 0;
+    await bot.handleMessage(groupMsg('BAE5KICK3', '242060000001@s.whatsapp.net', '.kick 242060000004'));
+    const kickOwner = sent.map((m) => m.content.text || '').join('\n');
+    assert(
+      sent.length >= 1 && !/Access Admin|accès admin/.test(kickOwner) && participantUpdates.length === 1 && participantUpdates[0].action === 'remove' && participantUpdates[0].targets.includes(otherJid),
+      'permissions : le propriétaire (numéro jumelé) exécute .kick sans être admin du groupe',
+    );
+
+    // 3) commandes de groupe sans droits admin : .del, .grouplink, .purge, .tagall marchent pour un simple membre.
+    assert(
+      !registry.get('del').adminOnly && !registry.get('del').botAdminOnly &&
+        !registry.get('grouplink').adminOnly && !registry.get('purge').adminOnly &&
+        !registry.get('tagall').adminOnly,
+      'permissions : .del, .grouplink, .purge et .tagall ne demandent pas les droits admin',
+    );
+    sent.length = 0;
+    await bot.handleMessage(groupMsg('BAE5PURGE', memberJid, '.purge'));
+    const purgeReply = sent.map((m) => m.content.text || '').join('\n');
+    assert(sent.length === 1 && /réinitialisés/i.test(purgeReply) && !/Access Admin|accès admin/.test(purgeReply), 'permissions : .purge accessible à un membre non-admin');
+
+    // 4) .groupstatus : non-admin refusé avec le message demandé ; le propriétaire passe.
+    bot.sock.groupUpdateDescription = async (jid, text) => { bot.sock.lastDesc = text; return {}; };
+    sent.length = 0;
+    await bot.handleMessage(groupMsg('BAE5DESC1', memberJid, '.groupstatus Nouvelle description'));
+    assert(sent.length === 1 && sent[0].content.text === i18n.t('fr', 'perm.groupAdmin') && !bot.sock.lastDesc, '.groupstatus : non-admin → message « Demande d\'abord l\'accès admin »');
+    sent.length = 0;
+    await bot.handleMessage(groupMsg('BAE5DESC2', '242060000001@s.whatsapp.net', '.groupstatus Nouvelle description'));
+    assert(bot.sock.lastDesc === 'Nouvelle description' && sent.length >= 1 && /mise à jour/.test(sent.map((m) => m.content.text || '').join('\n')), '.groupstatus : le propriétaire (jumelé) change la description sans être admin');
+
+    // 5) les commandes qui exigent vraiment l'admin du bot gardent leur vérification.
+    assert(
+      registry.get('kick').adminOnly && registry.get('kick').botAdminOnly &&
+        registry.get('add').adminOnly && registry.get('promote').adminOnly && registry.get('close').adminOnly &&
+        registry.get('resetlink').adminOnly && registry.get('kickall').adminOnly,
+      'permissions : add / kick / promote / demote / close / resetlink / kickall gardent adminOnly + botAdminOnly',
+    );
+
+    // ── stabilité : coupure pendant « starting » avec session jumelée → reconnexion auto ──
+    const { MobXBot: BotClass } = require('../src/bot');
+    const stab = new BotClass({ logger, dataDir: path.join(tmp, 'bot-stab'), ownerNumber: '242060000001' });
+    stab.credsRegistered = () => true;
+    let reconnects = 0;
+    stab.scheduleReconnect = () => { reconnects += 1; };
+    stab.setPair({ state: 'starting', error: null });
+    await stab.onConnectionUpdate({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 428 } } } }, stab.sock);
+    assert(reconnects === 1 && stab.pair.state !== 'error', 'stabilité : coupure pendant « starting » avec session jumelée → reconnexion (pas d\'état error)');
+
+    reconnects = 0;
+    stab.setPair({ state: 'code', code: 'ABCD1234', error: null });
+    await stab.onConnectionUpdate({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 428 } } } }, stab.sock);
+    assert(reconnects === 1 && stab.pair.state !== 'error', 'stabilité : coupure pendant « code » avec session jumelée → reconnexion');
+
+    reconnects = 0;
+    stab.credsRegistered = () => false;
+    stab.setPair({ state: 'code', code: 'ABCD1234', error: null });
+    await stab.onConnectionUpdate({ connection: 'close', lastDisconnect: { error: { message: 'Connection Failure' } } }, stab.sock);
+    assert(reconnects === 0 && stab.pair.state === 'error', 'stabilité : session NON jumelée → message d\'erreur clair (pas de boucle)');
+
+    // loggedOut (401) : session effacée, pas de reconnexion.
+    reconnects = 0;
+    stab.credsRegistered = () => true;
+    stab.clearSession = () => { stab.cleared = true; };
+    await stab.onConnectionUpdate({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } }, stab.sock);
+    assert(reconnects === 0 && stab.cleared === true && stab.pair.state === 'idle', 'stabilité : loggedOut (401) → session effacée, pas de reconnexion');
+
+    // Watchdog : session jumelée non connectée (sans timer, socket ni pause) → relancée.
+    let dog = 0;
+    stab.scheduleReconnect = () => { dog += 1; };
+    stab.clearSession = () => {};
+    stab.credsRegistered = () => true;
+    stab.paused = false;
+    stab.connected = false;
+    stab.connecting = false;
+    stab.pairBusy = false;
+    stab.reconnectTimer = null;
+    stab.sock = null;
+    stab.setPair({ state: 'connected', error: null });
+    assert(stab.watchdogTick() === true && dog === 1 && stab.pair.state === 'starting', 'stabilité : watchdog → session jumelée non connectée relancée automatiquement');
+    // Rien à faire si déjà connecté, en pause, ou en cours de reconnexion.
+    dog = 0;
+    stab.reconnectTimer = {};
+    assert(stab.watchdogTick() === false && dog === 0, 'stabilité : watchdog silencieux quand une reconnexion est déjà prévue');
+    stab.reconnectTimer = null;
+    stab.connected = true;
+    assert(stab.watchdogTick() === false && dog === 0, 'stabilité : watchdog silencieux quand la session est connectée');
+    stab.connected = false;
+    stab.paused = true;
+    assert(stab.watchdogTick() === false && dog === 0, 'stabilité : watchdog silencieux quand la session est en pause (/stopbot)');
+    stab.paused = false;
+    stab.credsRegistered = () => false;
+    assert(stab.watchdogTick() === false && dog === 0, 'stabilité : watchdog silencieux sans session jumelée');
+    stab.credsRegistered = () => true;
+
+    // startWatchdog / pause() : la surveillance tourne puis s'arrête proprement.
+    stab.startWatchdog();
+    assert(Boolean(stab.watchdogTimer), 'stabilité : surveillance (watchdog) démarrée');
+    stab.sock = { end() {} };
+    stab.pause('test');
+    assert(stab.watchdogTimer === null && stab.paused === true, 'stabilité : pause() (/stopbot) arrête la surveillance et la reconnexion');
+
+    bot.store.lang = 'fr';
+    bot.sock.sendMessage = realSend;
+  }
+
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

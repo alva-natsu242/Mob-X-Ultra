@@ -196,6 +196,46 @@ function extractText(content) {
   return '';
 }
 
+/* Réponse à un bouton / une liste : renvoie { id, text } ou null.
+   WhatsApp envoie les boutons « quick_reply » dans interactiveResponseMessage
+   (nativeFlowResponseMessage.paramsJson = {"id":"menu2:next"}). Les anciens
+   formats (buttonsResponseMessage, templateButtonReplyMessage, liste) sont
+   aussi acceptés. */
+function buttonReplyOf(content) {
+  if (!content || typeof content !== 'object') return null;
+  const body =
+    (content.ephemeralMessage && content.ephemeralMessage.message) ||
+    (content.viewOnceMessage && content.viewOnceMessage.message) ||
+    content;
+  const flow = body.interactiveResponseMessage;
+  if (flow) {
+    let id = '';
+    const params = flow.nativeFlowResponseMessage && flow.nativeFlowResponseMessage.paramsJson;
+    if (params) {
+      try {
+        const parsed = typeof params === 'string' ? JSON.parse(params) : params;
+        id = (parsed && (parsed.id || parsed.selected_id || parsed.selectedId)) || '';
+      } catch {
+        id = '';
+      }
+    }
+    const text = (flow.body && flow.body.text) || '';
+    return id || text ? { id: String(id || ''), text: String(text || '') } : null;
+  }
+  const buttons = body.buttonsResponseMessage;
+  if (buttons) return { id: String(buttons.selectedButtonId || ''), text: String(buttons.selectedDisplayText || '') };
+  const template = body.templateButtonReplyMessage;
+  if (template) return { id: String(template.selectedId || ''), text: String(template.selectedDisplayText || '') };
+  const list = body.listResponseMessage;
+  if (list) {
+    return {
+      id: String((list.singleSelectReply && list.singleSelectReply.selectedRowId) || ''),
+      text: String(list.title || ''),
+    };
+  }
+  return null;
+}
+
 /* contextInfo d'un message : WhatsApp le place DANS le contenu
    (extendedTextMessage.contextInfo, imageMessage.contextInfo…), pas à la
    racine. On accepte aussi la racine (anciens formats / messages interactifs). */
@@ -274,6 +314,7 @@ function pnFromJids(jids) {
 }
 
 module.exports = {
+  buttonReplyOf,
   sleep,
   cleanNumber,
   jidUser,

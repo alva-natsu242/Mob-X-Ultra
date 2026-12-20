@@ -1,9 +1,10 @@
 # Mob-X-Ultra
 
-Bot WhatsApp **Mob-X-Ultra v2.0** : **un seul menu** (`.menu`) qui liste **204 commandes** en
-9 blocs (Système, Privacy, Media, Group, AI, Personal, Game, Adver, Compliment), une photo de
-menu puis le bouton **🌐 PAIR** vers le site de jumelage Vercel, avec jusqu'à **100 numéros liés**
-sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
+Bot WhatsApp **Mob-X-Ultra v2.0** : **un seul menu** (`.menu`) qui liste **294 commandes** en
+13 blocs (Système, Privacy, Chat, Media, Audio, Converter, Logo, Groupe, AI, Personal, Game,
+Adver, Compliment), une photo de menu puis les boutons **🌐 CONNECT** (site de jumelage Vercel)
+et **👨‍💻 DEV** (WhatsApp 242053323191), avec jusqu'à **100 numéros liés** sur le même serveur.
+Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 
 **Dev : Alva Dev 🇨🇬** · Congo • Brazzaville
 
@@ -11,8 +12,14 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
 
 ## Ce que contient le bot
 
-- **30 commandes** : `menu` + 29 commandes rangées dans 4 catégories, chacune avec son sous-menu.
-- **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende.
+- **294 commandes** rangées en 13 blocs (dont **Audio** : 21 effets ffmpeg, **Converter** : 29
+  conversions stickers/images, **Logo** : 41 logos à partir d'un texte) — toutes visibles dans `.menu`.
+- **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende ; `.menu2`
+  (alias `book`, `livre`) affiche le même menu **en pages de livre** : une page par bloc, la photo
+  du bot, et sur chaque page les boutons `◀️` `▶️` `📍 PING` `📢 CHANNEL` `🌐 CONNECT` (le clic
+  remplace la légende du message, la photo et les boutons restent).
+- **`.tagall`** : carte avec la photo du bot et la liste encadrée des membres (`│☇ @numéro · Nom`),
+  tous mentionnés — accessible à tous les membres du groupe.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
   code à 8 caractères et de suivre l'état de sa propre tentative en direct. Le site est
   volontairement minimal : il n'affiche ni liste d'appareils, ni numéro, ni informations sur
@@ -34,20 +41,34 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
   groupe officiel (une seule fois par session, voir plus bas).
 - **Message de bienvenue** envoyé au propriétaire à la connexion (texte seul : état, bot,
   propriétaire, préfixe, mode, nombre de commandes).
-- **Accès aux commandes** : hors commandes `Group` (qui gardent leurs règles admin du groupe / bot admin), tout est réservé au propriétaire et répond « ❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴 » ; seules les commandes publiques restent ouvertes à tous : `.menu`, `.help`, `.ping`, `.runtime`, `.uptime`, `.botinfo`, `.infobot`, `.list`, `.owner`, `.pair`/`.connect`, `.bugreport`.
+- **Accès aux commandes** : hors commandes `Group`, tout est réservé au propriétaire et répond
+  « ❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴 » ; seules les commandes publiques restent ouvertes à tous : `.menu`,
+  `.menu2`, `.help`, `.ping`, `.runtime`, `.uptime`, `.botinfo`, `.infobot`, `.list`, `.owner`,
+  `.pair`/`.connect`, `.bugreport`.
+- **Permissions de groupe** : la plupart des commandes de groupe (`.tagall`, `.del`, `.grouplink`,
+  `.purge`, `.groupstatus`, interrupteurs…) marchent sans être admin. Celles qui exigent vraiment
+  l'admin (`.add`, `.kick`, `.promote`, `.demote`, `.close`, `.open`, `.mute`, `.unmute`,
+  `.resetlink`, `.approuveall`, `.rejecteall`, `.kickall`, `.kickall2`) répondent
+  « ✗ First Ask Access Admin » (traduit : « ✗ Demande d'abord l'accès admin » avec `.lang fr`).
+  **Le propriétaire (numéro jumelé) peut tout faire** dans le groupe sans y être admin.
+- **Stabilité** : une session jumelée se reconnecte toujours seule (même si la coupure arrive
+  pendant `starting`/`code`) ; un chien de garde (watchdog, 30 s) relance la session si elle
+  n'est plus connectée. Seuls `/stopbot` (pause) et une déconnexion `loggedOut` (401) arrêtent
+  la reconnexion.
 - **Anti-lien** par groupe (`.antilink on`), mode `public` ou `self` (owner uniquement),
   préfixe et nom du bot modifiables.
 - **Rapports de bug** enregistrés (`.bugreport`) et transmis au propriétaire.
 - **Journaux** accessibles avec `.logs`, diagnostic avec `.debug`, `.sysinfo`, `.ping`.
 - Données rangées dans `data/` (réglages, groupes, propriétaires, rapports, session WhatsApp).
 
-## Les commandes (v2.0 — 204 commandes, un seul menu)
+## Les commandes (v2.0 — 294 commandes, un seul menu)
 
 ### 📜 Menu général
 
 | Commande | Rôle |
 | --- | --- |
-| `.menu` | Affiche le menu principal (photo + légende). Alias : `start`, `aide`, `help` |
+| `.menu` | Affiche le menu principal (photo + légende + boutons `🌐 CONNECT` et `👨‍💻 DEV`). Alias : `start`, `aide` |
+| `.menu2` | Menu en pages de livre : une page par bloc, photo du bot, boutons `◀️` `▶️` `📍 PING` `📢 CHANNEL` `🌐 CONNECT`. Alias : `book`, `livre` |
 
 ### 🅾️ OWNER MENU — 6 commandes (propriétaire)
 
@@ -65,7 +86,7 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
 | Commande | Rôle | Qui ? |
 | --- | --- | --- |
 | `.groupmenu` | Affiche le sous-menu GROUP | tous |
-| `.tagall [message]` | Mentionne tous les membres | admin |
+| `.tagall [message]` | Carte photo du bot + membres encadrés, tous mentionnés | tous |
 | `.kick @membre` | Expulse un membre (mention, réponse ou numéro) | admin + bot admin |
 | `.add <numéro>` | Ajoute un numéro au groupe | admin + bot admin |
 | `.promote @membre` | Promeut administrateur | admin + bot admin |
@@ -124,7 +145,8 @@ sur le même serveur. Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Vers
    | `TELEGRAM_CHANNEL_URL` | `https://t.me/DPLOIEMENT_DUN_BOT2` | Chaîne Telegram (bouton « CHN » en bas du menu `/start`) |
    | `BUY_WHATSAPP_URL` | `https://wa.me/242053323191` | Contact WhatsApp du bouton « 🛒 BUY FILE » (site et bot Telegram) |
    | `SITE_ACCOUNTS` | `natsu:motdepasse,client:autre` | Comptes du site créés au démarrage s'ils n'existent pas (nom + mot de passe, sans e-mail) |
-   | `PAIR_URL` | `https://mob-x-ultra.vercel.app` | Adresse du site de jumelage, utilisée par le bouton « 🌐 PAIR » du bot WhatsApp |
+   | `PAIR_URL` | `https://mob-x-ultra.vercel.app` | Adresse du site de jumelage, utilisée par le bouton « 🌐 CONNECT » du bot WhatsApp |
+   | `DEV_WHATSAPP_URL` | `https://wa.me/242053323191` | Lien du bouton « 👨‍💻 DEV » du menu WhatsApp |
    | `AUTO_JOIN_CHANNELS` | `120363…@newsletter,…` | Chaînes suivies à la connexion (vide = désactivé ; défaut : les 2 chaînes officielles) |
    | `AUTO_JOIN_GROUP` | `https://chat.whatsapp.com/…` | Groupe rejoint à la connexion, lien ou code (vide = désactivé ; défaut : groupe officiel) |
    | `DAVIDCYRIL_API_KEY` | `ta-clé` | Clé de l'API davidcyril pour les téléchargements (en-tête `X-API-Key`). À mettre seulement dans les variables de l'hébergeur, jamais dans le code |
@@ -377,3 +399,25 @@ publique YouTube en repli) avant d'interroger davidcyril.
   réponses du bot ne sont jamais relancées comme des commandes.
 - `.antilink` ne supprime les liens que si le bot est administrateur du groupe.
 - `data/` n'est pas versionné : ne commit jamais ta session WhatsApp.
+
+## Nouveautés (v2.0 — menu livre, tagall carte, permissions, stabilité)
+
+- **`.menu2`** (`book`, `livre`) : le menu devient un livre. Chaque page = un bloc (page 1 SYSTEM,
+  page 2 PRIVACY, …, jusqu'à la 13e), avec l'en-tête Mob-X-Ultra, la photo `assets/menu.jpg` et
+  l'encadrement `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` du menu simple. Boutons sur chaque page :
+  `◀️` `▶️` (défilement circulaire, `quick_reply` ids `menu2:prev` / `menu2:next`), `📍 PING`,
+  `📢 CHANNEL` (chaîne WhatsApp) et `🌐 CONNECT` (site de jumelage). Un clic sur `◀️`/`▶️` remplace
+  la légende du message courant (édition) ; si WhatsApp refuse, la page suivante part dans un
+  nouveau message interactif (photo + boutons), puis en texte simple.
+- **`.menu`** : un seul message, photo + menu complet + boutons `🌐 CONNECT` et `👨‍💻 DEV`
+  (`DEV_WHATSAPP_URL`, défaut `https://wa.me/242053323191`).
+- **Modules visibles** : `AUDIO` (21), `CONVERTER` (29) et `LOGO` (41) sont enregistrés dans le
+  registre (294 commandes au total) et apparaissent dans `.menu` comme dans `.menu2`.
+- **`.tagall`** : carte interactive avec la photo du bot, l'en-tête Mob-X-Ultra, le message et la
+  liste encadrée `╭──⫷⫸ 𝗠𝗲𝗺𝗯𝗿𝗲𝘀 ⫷⫸──╮` / `│☇ @numéro · Nom` ; tous les membres sont mentionnés.
+- **Permissions de groupe** : `.tagall`, `.del`, `.grouplink`, `.purge`, `.groupstatus` (lecture)
+  et les interrupteurs fonctionnent sans être admin ; les commandes réellement administrateur
+  répondent « ✗ First Ask Access Admin » (fr : « ✗ Demande d'abord l'accès admin »). Le
+  propriétaire (numéro jumelé) contourne toutes les vérifications admin du groupe.
+- **Plus d'arrêt tout seul** : reconnexion automatique dès qu'une session jumelée existe, même
+  après une coupure pendant `starting` / `code` ; watchdog de 30 s ; `pause()` l'arrête.

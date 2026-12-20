@@ -21,15 +21,15 @@ const DICTS = {
     'lang.names.fr': 'français',
 
     // ── Bouton PAIR (.pair / .connect) ──────────────────────────────────
-    'pair.title': '🌐 *PAIR*\nJumelle ton numéro sur le site {botName}.',
-    'pair.fallback': '🌐 *PAIR*\nJumelle ton numéro sur le site {botName} :\n{url}',
+    'pair.title': '🌐 *CONNECT*\nJumelle ton numéro sur le site {botName}.',
+    'pair.fallback': '🌐 *CONNECT*\nJumelle ton numéro sur le site {botName} :\n{url}',
 
     // ── Erreurs et permissions ──────────────────────────────────────────
     'cmd.unknown': '❓ Commande inconnue : *{prefix}{cmd}*\nTape {prefix}menu pour voir la liste.',
     'perm.owner': '❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴',
     'perm.groupOnly': "👥 Cette commande s'utilise uniquement dans un groupe.",
-    'perm.groupAdmin': '⛔ Commande réservée aux administrateurs du groupe.',
-    'perm.botAdmin': '🤖 Je dois être administrateur du groupe pour faire ça.',
+    'perm.groupAdmin': "✗ Demande d'abord l'accès admin",
+    'perm.botAdmin': "✗ Donne-moi d'abord l'accès admin",
     'group.noMeta': '❌ Impossible de lire les informations du groupe.',
     'err.command': '💥 Erreur dans *{prefix}{cmd}* : {error}',
 
@@ -59,14 +59,14 @@ const DICTS = {
     'lang.names.en': 'English',
     'lang.names.fr': 'French',
 
-    'pair.title': '🌐 *PAIR*\nLink your number on the {botName} pairing site.',
-    'pair.fallback': '🌐 *PAIR*\nLink your number on the {botName} site:\n{url}',
+    'pair.title': '🌐 *CONNECT*\nLink your number on the {botName} pairing site.',
+    'pair.fallback': '🌐 *CONNECT*\nLink your number on the {botName} site:\n{url}',
 
     'cmd.unknown': '❓ Unknown command: *{prefix}{cmd}*\nType {prefix}menu to see the list.',
     'perm.owner': '❌  𝗢𝘄𝗻𝗲𝗿 𝗢𝗻𝗹𝘆  𝗕𝗴',
     'perm.groupOnly': '👥 This command only works in a group.',
-    'perm.groupAdmin': '⛔ This command is reserved for group admins.',
-    'perm.botAdmin': '🤖 I need to be a group admin to do that.',
+    'perm.groupAdmin': '✗ First Ask Access Admin',
+    'perm.botAdmin': '✗ First give me Access Admin',
     'group.noMeta': '❌ Could not read the group information.',
     'err.command': '💥 Error in *{prefix}{cmd}*: {error}',
 

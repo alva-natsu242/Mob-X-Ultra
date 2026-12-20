@@ -28,6 +28,9 @@ const CATEGORIES = {
   privacy: { key: 'privacy', title: '𝗣𝗿𝗶𝘃𝗮𝗰𝘆', hint: 'Réglages, protection et confidentialité' },
   chat: { key: 'chat', title: '𝗖𝗵𝗮𝘁', hint: 'Conversation : archiver, épingler, lire, transférer' },
   media: { key: 'media', title: '𝗠𝗲𝗱𝗶𝗮', hint: 'Téléchargements et conversions' },
+  audio: { key: 'audio', title: '𝗔𝘂𝗱𝗶𝗼', hint: 'Effets audio : 8D, bass, nightcore, volume…' },
+  converter: { key: 'converter', title: '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', hint: 'Stickers, images et conversions' },
+  logo: { key: 'logo', title: '𝗟𝗼𝗴𝗼', hint: 'Logos stylés à partir d\'un texte' },
   group: { key: 'group', title: '𝗚𝗿𝗼𝘂𝗽', hint: 'Gestion des groupes' },
   ai: { key: 'ai', title: 'AI', hint: 'Intelligence artificielle et images' },
   personal: { key: 'personal', title: '𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹', hint: 'Outils du quotidien' },
@@ -36,7 +39,7 @@ const CATEGORIES = {
   compliment: { key: 'compliment', title: '𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁', hint: 'Mots doux et compliments' },
 };
 
-const ORDER = ['system', 'privacy', 'chat', 'media', 'group', 'ai', 'personal', 'game', 'fun', 'compliment'];
+const ORDER = ['system', 'privacy', 'chat', 'media', 'audio', 'converter', 'logo', 'group', 'ai', 'personal', 'game', 'fun', 'compliment'];
 
 const BOX_TOP = '╭────────────────╮';
 const BOX_BOTTOM = '╰────────────────╯';
@@ -67,9 +70,27 @@ function mainMenu({ prefix, botName, ownerName, userLabel, runtime, version, sec
   return lines.join('\n');
 }
 
+/* Page du menu « livre » (.menu2) : même encadrement que le menu simple —
+   l'en-tête Mob-X-Ultra, puis le bloc de la rubrique (une page = un bloc). */
+function bookPage({ prefix, botName, ownerName, userLabel, runtime, version, section, page, pages }) {
+  const head = [
+    BOX_TOP,
+    '> ✦  M O B - X - U L T R A  ✦',
+    `> ▸ Page : ${page}/${pages} — ${section.title}`,
+    `> ▸ User : ${userLabel || '—'}`,
+    `> ▸ Owner : ${ownerName || config.ownerName}`,
+    `> ▸ Botnam : ${botName}`,
+    `> ▸ Prefix : ${prefix || config.defaultPrefix}`,
+    `> ▸ Runtime : ${runtime || '—'}`,
+    `> ▸ Version : ${version || config.menuVersion}`,
+    BOX_BOTTOM,
+  ].join('\n');
+  return [head, '', listBlock(section.title, section.items)].join('\n');
+}
+
 /* Message de bienvenue envoyé au propriétaire quand la session se connecte. */
 function welcomeText({ botName, ownerLabel, prefix, mode, total, lang = 'fr' }) {
   return t(lang, 'welcome.body', { botName, ownerLabel, prefix, mode, total });
 }
 
-module.exports = { CATEGORIES, ORDER, mainMenu, listBlock, welcomeText };
+module.exports = { CATEGORIES, ORDER, mainMenu, listBlock, bookPage, welcomeText };

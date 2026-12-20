@@ -111,7 +111,7 @@ function logoCommand(style, name = style, aliases = []) {
     name,
     emoji: '🎨',
     aliases,
-    category: 'media',
+    category: 'logo',
     desc: `Logo stylé « ${st.label} » à partir d'un texte`,
     usage: `${name} <texte du logo>`,
     run: async (ctx) => {
@@ -141,7 +141,7 @@ module.exports = [
   {
     name: 'logomaker',
     emoji: '🎨',
-    category: 'media',
+    category: 'logo',
     desc: 'Liste les styles de logos disponibles (.neon, .fire, .matrix…)',
     usage: 'logomaker',
     run: async (ctx) => {

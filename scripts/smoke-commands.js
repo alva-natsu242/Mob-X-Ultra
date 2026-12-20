@@ -155,6 +155,12 @@ function makeCtx(cmd, { group, args, text, chat, sender, sock, sent, isOwner }) 
     sendMainMenu: async () => {
       sent.push('[main-menu]');
     },
+    sendBookMenu: async () => {
+      sent.push('[book-menu]');
+    },
+    sendTagAllCard: async () => {
+      sent.push('[tagall-card]');
+    },
     recoverDeleted: async () => {
       sent.push('[recoverDeleted]');
     },

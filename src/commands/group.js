@@ -56,8 +56,6 @@ module.exports = [
     emoji: '🗑️',
     aliases: ['delsms'],
     category: 'group',
-    adminOnly: true,
-    botAdminOnly: true,
     desc: 'Supprime le message auquel tu réponds (et la commande)',
     usage: 'del (en réponse à un message)',
     run: async (ctx) => {
@@ -83,21 +81,30 @@ module.exports = [
   groupToggle({ name: 'antidemote', desc: 'Prévient quand un admin est rétrogradé', key: 'antidemote', label: 'Anti-demote' }),
   groupToggle({ name: 'antispam', desc: 'Signale les messages trop rapides (5 messages en 5 s)', key: 'antispam', label: 'Anti-spam' }),
   groupToggle({ name: 'antitag', desc: 'Prévient quand un non-admin mentionne tout le monde', key: 'antitag', label: 'Anti-tag' }),
-  groupToggle({ name: 'welcome', emoji: '👋', desc: 'Carte de bienvenue (photo du bot + bouton PAIR) aux nouveaux membres', key: 'welcome', label: 'Welcome', defaultOn: true }),
-  groupToggle({ name: 'goodbye', emoji: '👋', aliases: ['welcomegoodbye'], desc: 'Carte d\'adieu (photo du bot + bouton PAIR) quand un membre quitte le groupe', key: 'goodbye', label: 'Goodbye', defaultOn: true }),
+  groupToggle({ name: 'welcome', emoji: '👋', desc: 'Carte de bienvenue (photo du bot + bouton CONNECT) aux nouveaux membres', key: 'welcome', label: 'Welcome', defaultOn: true }),
+  groupToggle({ name: 'goodbye', emoji: '👋', aliases: ['welcomegoodbye'], desc: 'Carte d\'adieu (photo du bot + bouton CONNECT) quand un membre quitte le groupe', key: 'goodbye', label: 'Goodbye', defaultOn: true }),
 
   {
     name: 'tagall',
     emoji: '📣',
     category: 'group',
     groupOnly: true,
-    desc: 'Mentionne tous les membres du groupe',
+    desc: 'Mentionne tous les membres (carte photo du bot + liste encadrée des membres)',
     usage: 'tagall [message]',
     aliases: ['everyone', 'all'],
     run: async (ctx) => {
       const meta = await ctx.getGroupMeta();
       if (!meta) return ctx.reply('❌ Impossible de lire les membres du groupe.');
-      await mentionList(ctx, meta.participants || [], argText(ctx) || '📣 Attention tout le monde !');
+      const text = argText(ctx) || '📣 Attention tout le monde !';
+      if (typeof ctx.bot.sendTagAllCard === 'function') {
+        try {
+          const sent = await ctx.bot.sendTagAllCard(ctx.chat, text, meta.participants || [], meta, ctx.sock);
+          if (sent) return sent;
+        } catch (error) {
+          ctx.bot.logger?.warn?.('tagall (carte) :', error.message);
+        }
+      }
+      await mentionList(ctx, meta.participants || [], text);
     },
   },
   {
@@ -172,7 +179,6 @@ module.exports = [
     emoji: '🔗',
     category: 'group',
     groupOnly: true,
-    adminOnly: true,
     desc: 'Renvoie le lien d\'invitation du groupe',
     usage: 'grouplink',
     aliases: ['linkgc', 'linkgroup'],
@@ -216,7 +222,7 @@ module.exports = [
         const ids = [p.id, p.lid, p.phoneNumber, p.jid].filter(Boolean).map(jidUser);
         return ids.includes(ctx.senderNumber) && (p.admin === 'admin' || p.admin === 'superadmin');
       });
-      if (!senderIsAdmin) return ctx.reply('⛔ Seul un administrateur peut changer la description.');
+      if (!senderIsAdmin && !ctx.isOwner) return ctx.reply(ctx.t('perm.groupAdmin'));
       await ctx.sock.groupUpdateDescription(ctx.chat, text.slice(0, 512));
       return ctx.reply('✅ Description du groupe mise à jour.');
     },
@@ -441,7 +447,6 @@ module.exports = [
     emoji: '🧽',
     category: 'group',
     groupOnly: true,
-    adminOnly: true,
     desc: 'Réinitialise les réglages du bot pour ce groupe',
     usage: 'purge',
     run: async (ctx) => {

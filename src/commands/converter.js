@@ -89,7 +89,7 @@ function textCommands() {
     {
       name: 'ttp',
       emoji: '🔤',
-      category: 'media',
+      category: 'converter',
       desc: 'Transforme un texte en sticker image',
       usage: 'ttp <texte>',
       run: async (ctx) => {
@@ -104,7 +104,7 @@ function textCommands() {
     {
       name: 'brat',
       emoji: '🟩',
-      category: 'media',
+      category: 'converter',
       desc: 'Sticker « brat » (fond blanc, texte noir flouté)',
       usage: 'brat <texte>',
       run: async (ctx) => {
@@ -118,7 +118,7 @@ function textCommands() {
     {
       name: 'bratpink',
       emoji: '🩷',
-      category: 'media',
+      category: 'converter',
       desc: 'Sticker « brat » version rose',
       usage: 'bratpink <texte>',
       run: async (ctx) => {
@@ -131,7 +131,7 @@ function textCommands() {
     {
       name: 'bratvid',
       emoji: '🎞️',
-      category: 'media',
+      category: 'converter',
       desc: 'Sticker « brat » animé',
       usage: 'bratvid <texte>',
       run: async (ctx) => {
@@ -144,7 +144,7 @@ function textCommands() {
     {
       name: 'bratclassic',
       emoji: '🟢',
-      category: 'media',
+      category: 'converter',
       desc: 'Sticker « brat » classique (vert pomme)',
       usage: 'bratclassic <texte>',
       run: async (ctx) => {
@@ -157,7 +157,7 @@ function textCommands() {
     {
       name: 'attp',
       emoji: '✨',
-      category: 'media',
+      category: 'converter',
       desc: 'Sticker animé avec ton texte qui pulse',
       usage: 'attp <texte>',
       run: async (ctx) => {
@@ -177,7 +177,7 @@ function textCommands() {
     {
       name: 'qc',
       emoji: '💬',
-      category: 'media',
+      category: 'converter',
       desc: 'Crée une carte citation d\'un message (réponds au message)',
       usage: 'qc (en réponse à un message)',
       run: async (ctx) => {
@@ -205,7 +205,7 @@ function textCommands() {
     {
       name: 'emojimix',
       emoji: '😀',
-      category: 'media',
+      category: 'converter',
       desc: 'Mélange deux emojis en un sticker',
       usage: 'emojimix 😀 😎',
       run: async (ctx) => {
@@ -226,7 +226,7 @@ const IMAGE_COMMANDS = [
   {
     name: 'simage',
     emoji: '🖼️',
-    category: 'media',
+    category: 'converter',
     desc: 'Convertit un sticker en image (PNG)',
     usage: 'simage (en réponse à un sticker)',
     run: async (ctx) => {
@@ -241,7 +241,7 @@ const IMAGE_COMMANDS = [
   {
     name: 'take',
     emoji: '🫳',
-    category: 'media',
+    category: 'converter',
     desc: 'Récupère le sticker d\'un message cité et le renvoie',
     usage: 'take (en réponse à un sticker)',
     run: async (ctx) => {
@@ -253,7 +253,7 @@ const IMAGE_COMMANDS = [
   {
     name: 'tgsticker',
     emoji: '📥',
-    category: 'media',
+    category: 'converter',
     desc: 'Envoie un sticker depuis un lien (image .webp/.png ou URL)',
     usage: 'tgsticker <lien>',
     run: async (ctx) => {
@@ -270,7 +270,7 @@ const IMAGE_COMMANDS = [
   {
     name: 'getpp',
     emoji: '📸',
-    category: 'media',
+    category: 'converter',
     desc: 'Affiche la photo de profil (d\'un membre, ou la tienne)',
     usage: 'getpp [mention | numéro | réponse]',
     run: async (ctx) => {
@@ -291,7 +291,7 @@ const IMAGE_COMMANDS = [
   {
     name: 'wasted',
     emoji: '💀',
-    category: 'media',
+    category: 'converter',
     desc: 'Ajoute « WASTED » en rouge sur une image',
     usage: 'wasted (avec une image ou en réponse)',
     run: async (ctx) => {
@@ -308,7 +308,7 @@ const IMAGE_COMMANDS = [
   {
     name: 'character',
     emoji: '🎭',
-    category: 'media',
+    category: 'converter',
     desc: 'Écrit un nom de personnage sur une image',
     usage: 'character <nom> (avec une image ou en réponse)',
     run: async (ctx) => {
@@ -326,7 +326,7 @@ const IMAGE_COMMANDS = [
   {
     name: 'memegen',
     emoji: '😂',
-    category: 'media',
+    category: 'converter',
     desc: 'Écrit un texte haut / bas sur une image (séparés par « | »)',
     usage: 'memegen <texte haut> | <texte bas> (avec une image)',
     run: async (ctx) => {
@@ -359,7 +359,7 @@ const SHAPE_COMMANDS = [
   {
     name: 'circle',
     emoji: '⭕',
-    category: 'media',
+    category: 'converter',
     desc: 'Découpe une image en cercle (PNG transparent)',
     usage: 'circle (avec une image ou en réponse)',
     run: async (ctx) => {
@@ -375,7 +375,7 @@ const SHAPE_COMMANDS = [
   {
     name: 'round',
     emoji: '🔘',
-    category: 'media',
+    category: 'converter',
     desc: 'Arrondit les coins d\'une image',
     usage: 'round (avec une image ou en réponse)',
     run: async (ctx) => {
@@ -391,7 +391,7 @@ const SHAPE_COMMANDS = [
   {
     name: 'removebg',
     emoji: '🪄',
-    category: 'media',
+    category: 'converter',
     desc: 'Retire le fond uni d\'une image (traitement local)',
     usage: 'removebg (avec une image ou en réponse)',
     run: async (ctx) => {
@@ -412,7 +412,7 @@ const SHAPE_COMMANDS = [
   {
     name: 'spotifycard',
     emoji: '🎵',
-    category: 'media',
+    category: 'converter',
     desc: 'Carte de morceau style Spotify (titre de la chanson)',
     usage: 'spotifycard <titre>',
     run: async (ctx) => {
@@ -455,7 +455,7 @@ const VIDEO_COMMANDS = [
     name: 'tovideo',
     emoji: '🎬',
     aliases: ['tomp4'],
-    category: 'media',
+    category: 'converter',
     desc: 'Convertit un sticker animé (ou une image) en vidéo MP4',
     usage: 'tovideo (en réponse à un sticker animé)',
     run: async (ctx) => {
@@ -472,7 +472,7 @@ const VIDEO_COMMANDS = [
   {
     name: 'tovn',
     emoji: '🎥',
-    category: 'media',
+    category: 'converter',
     desc: 'Transforme une vidéo en note vocale vidéo (rond, 5 s max)',
     usage: 'tovn (en réponse à une vidéo)',
     run: async (ctx) => {
@@ -489,7 +489,7 @@ const VIDEO_COMMANDS = [
   {
     name: 'saudio',
     emoji: '🔊',
-    category: 'media',
+    category: 'converter',
     desc: 'Extrait l\'audio d\'une vidéo ou d\'un sticker animé (MP3)',
     usage: 'saudio (en réponse à une vidéo)',
     run: async (ctx) => {
@@ -506,7 +506,7 @@ const VIDEO_COMMANDS = [
   {
     name: 'saudioformat',
     emoji: '🎧',
-    category: 'media',
+    category: 'converter',
     desc: 'Convertit un audio dans un autre format (mp3, ogg, wav)',
     usage: 'saudioformat mp3|ogg|wav (en réponse à un audio)',
     run: async (ctx) => {
@@ -529,7 +529,7 @@ const simpleImageCommands = RECIPES.map((r) => ({
   name: r.name,
   emoji: r.emoji,
   aliases: r.aliases || [],
-  category: 'media',
+  category: 'converter',
   desc: r.desc,
   usage: r.usage,
   run: async (ctx) => {

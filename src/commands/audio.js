@@ -71,7 +71,7 @@ function makeEffectCommand(key, def) {
   return {
     name: key === '8d' ? '8d' : key,
     emoji: def.emoji,
-    category: 'media',
+    category: 'audio',
     desc: def.desc,
     usage: `${key} (en réponse à un audio, une note vocale ou une vidéo)`,
     run: async (ctx) => {
@@ -103,7 +103,7 @@ const EXTRA = [
   {
     name: 'volume',
     emoji: '🔉',
-    category: 'media',
+    category: 'audio',
     desc: 'Change le volume d\'un audio (0.1 à 10, défaut 2)',
     usage: 'volume [1-10] (en réponse à un audio)',
     run: async (ctx) => {
@@ -122,7 +122,7 @@ const EXTRA = [
   {
     name: 'tempo',
     emoji: '⏱️',
-    category: 'media',
+    category: 'audio',
     desc: 'Change la vitesse d\'un audio sans changer la voix (0.5 à 2, défaut 1.5)',
     usage: 'tempo [0.5-2] (en réponse à un audio)',
     run: async (ctx) => {
@@ -141,7 +141,7 @@ const EXTRA = [
   {
     name: 'audiofx',
     emoji: '🎛️',
-    category: 'media',
+    category: 'audio',
     desc: 'Liste les effets audio disponibles (.bass, .nightcore, .8d…)',
     usage: 'audiofx',
     run: async (ctx) => {
