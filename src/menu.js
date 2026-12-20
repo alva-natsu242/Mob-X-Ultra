@@ -75,17 +75,12 @@ function mainMenu({ prefix, botName, ownerName, userLabel, runtime, version, sec
 function bookPage({ prefix, botName, ownerName, userLabel, runtime, version, section, sections, page, pages }) {
   const list = ((sections && sections.length ? sections : [section]) || []).filter(Boolean);
   const title = list.map((item) => item.title).join(' · ');
+  // En-tête bref : la légende d'une photo est limitée à 1024 caractères par
+  // WhatsApp, et chaque page (toutes les commandes de ses rubriques) doit y
+  // tenir entière, sans être coupée.
   const head = [
-    BOX_TOP,
     '> ✦  M O B - X - U L T R A  ✦',
     `> ▸ Page : ${page}/${pages} — ${title}`,
-    `> ▸ User : ${userLabel || '—'}`,
-    `> ▸ Owner : ${ownerName || config.ownerName}`,
-    `> ▸ Botnam : ${botName}`,
-    `> ▸ Prefix : ${prefix || config.defaultPrefix}`,
-    `> ▸ Runtime : ${runtime || '—'}`,
-    `> ▸ Version : ${version || config.menuVersion}`,
-    BOX_BOTTOM,
   ].join('\n');
   const blocks = list.map((item) => listBlock(item.title, item.items));
   return [head, ...blocks].join('\n\n');

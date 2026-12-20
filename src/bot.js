@@ -1595,87 +1595,37 @@ class MobXBot extends EventEmitter {
     return fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
   }
 
-  /* Aucun bouton sur les cartes : WhatsApp réservait leur hauteur en bas de
-     chaque carte, ce qui laissait un grand espace vide sous le texte. */
-  bookButtons() {
-    return [];
+  /* .menu2 : plus de carrousel interactif. WhatsApp impose aux cartes d'un
+     carrousel une hauteur fixe calée sur le texte complet, alors que le texte
+     est replié derrière « Voir plus » : il restait un grand vide sous chaque
+     carte, même sans bouton ni signature. Chaque page part donc comme un
+     message photo + légende ordinaire (comme le menu simple) : « Lire plus »
+     déplie la page sur place, sans espace vide. Une page = une légende de
+     1024 caractères maximum (limite WhatsApp) ; sinon la page part en texte. */
+  bookPayload(card, image = null) {
+    const text = String((card && card.text) || '');
+    if (image && text.length <= 1024) {
+      return { image, mimetype: 'image/jpeg', caption: text };
+    }
+    return { text };
   }
 
-  /* Message brut (proto) : carrousel interactif — une carte par page, avec la
-     photo du bot en en-tête de chaque carte et le texte de la page. Ni bouton
-     ni signature en bas des cartes. On fait glisser de gauche à droite pour
-     voir les commandes. */
-  bookCarousel(cards, total, imageMessage = null, contextInfo = null) {
-    const rawCards = cards.map((card) => ({
-      header: imageMessage
-        ? { title: '', hasMediaAttachment: true, imageMessage }
-        : { title: card.title, hasMediaAttachment: false },
-      body: { text: card.text },
-      nativeFlowMessage: { buttons: this.bookButtons() },
-    }));
-    const interactiveMessage = {
-      header: { title: '', hasMediaAttachment: false },
-      body: { text: '📖 Glisse ⬅️ ➡️' },
-      carouselMessage: { cards: rawCards, messageVersion: 1 },
-    };
-    if (contextInfo) interactiveMessage.contextInfo = contextInfo;
-    return { interactiveMessage };
-  }
-
-  /* Nœud « biz » interactif (native_flow) : sans lui, WhatsApp ignore
-     silencieusement un message interactif qui n'a pas de nativeFlowMessage à
-     la racine (cas du carrousel : ses boutons sont dans chaque carte). Même
-     contenu que le nœud ajouté par Baileys pour les messages interactifs. */
-  bookBizNodes() {
-    const ts = Math.floor(Date.now() / 1000) - 77980457;
-    return [{
-      tag: 'biz',
-      attrs: { actual_actors: '2', host_storage: '2', privacy_mode_ts: `${ts}` },
-      content: [
-        {
-          tag: 'engagement',
-          attrs: { customer_service_state: 'open', conversation_state: 'open' },
-        },
-        {
-          tag: 'interactive',
-          attrs: { type: 'native_flow', v: '1' },
-          content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' }, content: [] }],
-        },
-      ],
-    }];
-  }
-
-  /* .menu2 : envoie le carrousel (la photo du bot est envoyée une seule fois
-     et réutilisée en en-tête de chaque carte). Si WhatsApp refuse le
-     carrousel, repli sur le menu simple (un seul message, photo + boutons
-     🌐 CONNECT et 👨‍💻 DEV). */
   async sendBookMenu(ctx) {
     const cards = this.bookCards(ctx);
     if (!cards.length) return null;
-    const total = this.bookPages().length;
-    const sock = ctx.sock;
-    const context = quoteContext(sock, ctx.msg);
-    if (typeof sock?.relayMessage === 'function' && typeof lib.generateWAMessageFromContent === 'function' && lib.proto) {
+    const image = this.bookImage();
+    let last = null;
+    for (let i = 0; i < cards.length; i += 1) {
+      const options = i === 0 ? {} : { quoted: undefined };
+      const payload = this.bookPayload(cards[i], image);
       try {
-        let imageMessage = null;
-        const image = this.bookImage();
-        if (image && typeof lib.prepareWAMessageMedia === 'function' && typeof sock.waUploadToServer === 'function') {
-          try {
-            const media = await lib.prepareWAMessageMedia({ image }, { upload: sock.waUploadToServer });
-            imageMessage = (media && media.imageMessage) || null;
-          } catch (error) {
-            this.logger.warn('menu2 (photo refusée, carrousel sans photo) :', error.message);
-          }
-        }
-        const raw = this.bookCarousel(cards, total, imageMessage, context);
-        const waMsg = lib.generateWAMessageFromContent(ctx.chat, lib.proto.Message.fromObject(raw), {});
-        const msgId = await sock.relayMessage(ctx.chat, waMsg.message, { messageId: waMsg.key.id, additionalNodes: this.bookBizNodes() });
-        return this.track({ ...waMsg, key: { ...waMsg.key, id: waMsg.key.id || msgId } });
+        last = await ctx.send(payload, options);
       } catch (error) {
-        this.logger.warn('menu2 (carrousel refusé, repli menu simple) :', error.message);
+        this.logger.warn('menu2 (photo + légende refusée, envoi en texte) :', error.message);
+        last = await ctx.send({ text: cards[i].text }, options);
       }
     }
-    return this.sendMainMenu(ctx);
+    return last;
   }
 
   /* Clic sur le bouton « 📍 PING » des pages de .menu2 : réponse Pong. */
