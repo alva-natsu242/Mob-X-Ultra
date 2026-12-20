@@ -15,11 +15,11 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 - **294 commandes** rangées en 13 blocs (dont **Audio** : 21 effets ffmpeg, **Converter** : 29
   conversions stickers/images, **Logo** : 41 logos à partir d'un texte) — toutes visibles dans `.menu`.
 - **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende ; `.menu2`
-  (alias `book`, `livre`) affiche le même menu **en carrousel** : jusqu'à 10 cartes (une par
-  bloc, la photo du bot en en-tête) que l'on **fait glisser de gauche à droite** avec le doigt.
-  Chaque carte a `📍 PING`, `📢 CHANNEL` et `🌐 CONNECT` ; aucun bouton pour tourner les pages.
-  Au-delà de 10 blocs, les derniers (Personal · Game · Adver · Compliment) sont regroupés dans
-  la 10e carte.
+  (alias `book`, `livre`) affiche le même menu **en carrousel** : 5 pages de commandes (la
+  photo du bot en en-tête) que l'on **fait glisser de gauche à droite** avec le doigt. Chaque
+  page est assez longue pour que WhatsApp la raccourcisse lui-même avec son **« Voir plus »**
+  (les cartes ont ainsi la même hauteur, sans espace vide). En-tête bref : « 📖 Glisse ⬅️ ➡️ » ;
+  chaque carte a `📍 PING`, `📢 CHANNEL` et `🌐 CONNECT`.
 - **`.tagall`** : photo du bot + légende encadrée (`╭──✿` / `│ ✦ TAG ALL ✦` / `╰──✿`, puis
   `❖ message`, `❖ 1. @numéro`, … et `🍃`), tous les membres mentionnés — accessible à tous.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
@@ -70,7 +70,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 | Commande | Rôle |
 | --- | --- |
 | `.menu` | Affiche le menu principal (photo + légende + boutons `🌐 CONNECT` et `👨‍💻 DEV`). Alias : `start`, `aide` |
-| `.menu2` | Menu en carrousel : cartes à faire glisser de gauche à droite (photo du bot, commandes encadrées), boutons `📍 PING` `📢 CHANNEL` `🌐 CONNECT`. Alias : `book`, `livre` |
+| `.menu2` | Menu en carrousel : 5 pages à faire glisser de gauche à droite (photo du bot, commandes encadrées, « Voir plus » de WhatsApp), boutons `📍 PING` `📢 CHANNEL` `🌐 CONNECT`. Alias : `book`, `livre` |
 
 ### 🅾️ OWNER MENU — 6 commandes (propriétaire)
 
@@ -405,16 +405,17 @@ publique YouTube en repli) avant d'interroger davidcyril.
 ## Nouveautés (v2.0 — menu carrousel, tagall façon capture, permissions, stabilité)
 
 - **`.menu2`** (`book`, `livre`) : le menu est envoyé en **carrousel** interactif (un seul
-  message, `carouselMessage`). On fait glisser les cartes **manuellement de gauche à droite**
-  pour voir les commandes — aucun bouton `◀️`/`▶️`. Chaque carte = un bloc (page 1 SYSTEM,
-  page 2 PRIVACY, …, en-tête Mob-X-Ultra, encadrement `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯`
-  du menu simple) avec la photo `assets/menu.jpg` en en-tête et les boutons `📍 PING`,
-  `📢 CHANNEL` (chaîne WhatsApp) et `🌐 CONNECT` (site de jumelage). Le carrousel est envoyé
-  via `relayMessage` avec le nœud `biz` interactif (`native_flow`) — sans lui WhatsApp ignore
-  le message. WhatsApp limite le
-  carrousel à 10 cartes : les 9 premiers blocs ont leur carte, et les blocs Personal, Game,
-  Adver et Compliment sont réunis sur la 10e carte (`Page : 10-13/13`, toutes leurs commandes
-  restent affichées). Si WhatsApp refuse le carrousel, repli sur `.menu`.
+  message, `carouselMessage`) de **5 pages** que l'on fait glisser **manuellement de gauche à
+  droite** — aucun bouton `◀️`/`▶️`. Les 13 rubriques sont regroupées pour que chaque page soit
+  longue : 1 System · Privacy, 2 Chat · Media · Audio, 3 Converter · Logo, 4 Group · AI,
+  5 Personal · Game · Adver · Compliment. En-tête Mob-X-Ultra + un cadre
+  `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique, photo `assets/menu.jpg` en en-tête
+  de carte, boutons `📍 PING`, `📢 CHANNEL` et `🌐 CONNECT`. Chaque carte dépasse la longueur
+  où WhatsApp coupe le texte : c'est donc WhatsApp qui affiche **« Voir plus »** à la fin, et
+  toutes les cartes ont la même hauteur (plus d'espace vide sous les petites pages). Texte
+  d'en-tête bref : « 📖 Glisse ⬅️ ➡️ ». Envoi via `relayMessage` avec le nœud `biz` interactif
+  (`native_flow`) — sans lui WhatsApp ignore le message. Si WhatsApp refuse le carrousel,
+  repli sur `.menu`.
 - **`.menu`** : un seul message, photo + menu complet + boutons `🌐 CONNECT` et `👨‍💻 DEV`
   (`DEV_WHATSAPP_URL`, défaut `https://wa.me/242053323191`).
 - **Modules visibles** : `AUDIO` (21), `CONVERTER` (29) et `LOGO` (41) sont enregistrés dans le

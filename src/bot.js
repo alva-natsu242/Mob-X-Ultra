@@ -43,6 +43,17 @@ const LINK_RE = /(https?:\/\/|www\.|chat\.whatsapp\.com\/|t\.me\/)/i;
    propre message (fromMe, ex. « .menu » tapé dans son chat perso), le
    participant sortait vide et WhatsApp n'affichait pas la citation. On
    construit donc contextInfo nous-mêmes, avec le bon participant. */
+/* .menu2 : les rubriques du menu sont regroupées en 5 pages. Chaque page est
+   assez longue pour que WhatsApp la coupe lui-même avec « Voir plus » (les
+   cartes du carrousel ont alors toutes la même hauteur, sans espace vide). */
+const BOOK_GROUPS = [
+  ['system', 'privacy'],
+  ['chat', 'media', 'audio'],
+  ['converter', 'logo'],
+  ['group', 'ai'],
+  ['personal', 'game', 'fun', 'compliment'],
+];
+
 function quoteContext(sock, msg) {
   if (!msg || !msg.key || !msg.message) return null;
   const content = (lib.normalizeMessageContent && lib.normalizeMessageContent(msg.message)) || msg.message;
@@ -1525,64 +1536,58 @@ class MobXBot extends EventEmitter {
 
   /* ── .menu2 : menu en carrousel (pages que l'on fait glisser) ─────────── */
 
-  /* Pages du livre : une page par rubrique (SYSTEM, PRIVACY…), même
-     encadrement que le menu simple (╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────╯). */
+  /* Pages du carrousel : les rubriques (SYSTEM, PRIVACY…) sont regroupées
+     selon BOOK_GROUPS, une carte par page. Même encadrement que le menu
+     simple : en-tête Mob-X-Ultra puis un cadre par rubrique. */
   bookPages(ctx = null) {
     const prefix = this.store.prefix;
     const sections = registry.sectionsOf(prefix);
+    const byKey = new Map(sections.map((section) => [section.key, section]));
+    const used = new Set();
+    const groups = [];
+    for (const keys of BOOK_GROUPS) {
+      const list = keys.map((key) => byKey.get(key)).filter(Boolean);
+      if (!list.length) continue;
+      groups.push(list);
+      list.forEach((section) => used.add(section.key));
+    }
+    const rest = sections.filter((section) => !used.has(section.key));
+    if (rest.length) {
+      if (groups.length) groups[groups.length - 1].push(...rest);
+      else groups.push(rest);
+    }
     const userLabel = ctx ? this.userLabelFor(ctx) : '—';
     const runtime = formatUptime(Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)));
-    const pages = sections.length;
-    return sections.map((section, i) => ({
-      index: i,
-      key: section.key,
-      title: section.title,
-      label: `${i + 1}/${pages}`,
-      text: bookPage({
-        prefix,
-        botName: this.store.botName,
-        ownerName: this.ownerName(),
-        userLabel,
-        runtime,
-        version: config.menuVersion,
-        section,
-        page: i + 1,
-        pages,
-      }),
-    }));
+    const pages = groups.length;
+    return groups.map((group, i) => {
+      const title = group.map((section) => section.title).join(' · ');
+      return {
+        index: i,
+        key: group.map((section) => section.key).join('+'),
+        title,
+        label: `${i + 1}/${pages}`,
+        sections: group,
+        items: group.flatMap((section) => section.items),
+        text: bookPage({
+          prefix,
+          botName: this.store.botName,
+          ownerName: this.ownerName(),
+          userLabel,
+          runtime,
+          version: config.menuVersion,
+          sections: group,
+          page: i + 1,
+          pages,
+        }),
+      };
+    });
   }
 
-  /* Cartes du carrousel : une carte par page. WhatsApp affiche au maximum
-     10 cartes dans un carrousel : quand il y a plus de blocs, les derniers
-     sont regroupés dans la 10e carte (toutes les commandes restent là). */
+  /* Cartes du carrousel : une carte par page (10 cartes au maximum, la
+     limite de WhatsApp). Chaque carte porte le texte complet de sa page :
+     WhatsApp l'affiche raccourci avec « Voir plus » quand il est long. */
   bookCards(ctx = null, max = 10) {
-    const pages = this.bookPages(ctx);
-    if (pages.length <= max) return pages;
-    const head = pages.slice(0, max - 1);
-    const tail = pages.slice(max - 1);
-    const prefix = this.store.prefix;
-    const sections = registry.sectionsOf(prefix);
-    const items = tail.flatMap((pg) => (sections[pg.index] && sections[pg.index].items) || []);
-    const title = tail.map((pg) => pg.title).join(' · ');
-    const runtime = formatUptime(Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)));
-    const merged = {
-      index: max - 1,
-      key: tail.map((pg) => pg.key).join('+'),
-      title,
-      label: `${max}-${pages.length}/${pages.length}`,
-      text: bookPage({
-        prefix,
-        botName: this.store.botName,
-        ownerName: this.ownerName(),
-        userLabel: ctx ? this.userLabelFor(ctx) : '—',
-        runtime,
-        version: config.menuVersion,
-        section: { title, items },
-        page: `${max}-${pages.length}`,
-        pages: pages.length,
-      }),
-    };
-    return [...head, merged];
+    return this.bookPages(ctx).slice(0, max);
   }
 
   bookImage() {
@@ -1617,7 +1622,7 @@ class MobXBot extends EventEmitter {
     }));
     const interactiveMessage = {
       header: { title: '', hasMediaAttachment: false },
-      body: { text: '📖 Menu en pages — Glisse de gauche à droite pour voir les commandes ⬅️ ➡️' },
+      body: { text: '📖 Glisse ⬅️ ➡️' },
       footer: { text: `${this.store.botName} · ${total} pages` },
       carouselMessage: { cards: rawCards, messageVersion: 1 },
     };

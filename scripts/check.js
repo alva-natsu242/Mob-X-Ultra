@@ -893,22 +893,26 @@ async function main() {
     const cardsText = cards.map((c) => c.body?.text || '');
     const firstCard = cards[0] || {};
     const cardButtons = (firstCard.nativeFlowMessage?.buttons || []).slice();
+    // 5 pages regroupées : chaque carte est assez longue pour que WhatsApp la
+    // coupe lui-même avec « Voir plus » (même hauteur pour toutes, sans vide).
+    const firstText = cardsText[0] || '';
     assert(
       relayed.length === 1 &&
         sent.length === 0 &&
         Boolean(carousel) &&
-        cards.length === 10 &&
+        cards.length === 5 &&
         carousel.carouselMessage?.messageVersion === 1 &&
-        /Glisse de gauche à droite pour voir les commandes/.test(carousel.body?.text || '') &&
+        carousel.body?.text === '📖 Glisse ⬅️ ➡️' &&
         (relayed[0].options?.additionalNodes || []).some((n) => n.tag === 'biz' && (n.content || []).some((c) => c.tag === 'interactive' && c.attrs?.type === 'native_flow')) &&
         firstCard.header?.hasMediaAttachment === true &&
         firstCard.header?.imageMessage?.mimetype === 'image/jpeg' &&
         cards.every((c) => c.header?.imageMessage?.mimetype === 'image/jpeg') &&
-        /M O B - X - U L T R A/.test(cardsText[0]) &&
-        /Page : 1\/13 — 𝗦𝘆𝘀𝘁𝗲𝗺/.test(cardsText[0]) &&
-        /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(cardsText[0]) &&
-        cardsText[0].trimEnd().endsWith('╰────────────────╯'),
-      '.menu2 : carrousel interactif envoyé (1 seul message) — 10 cartes, photo du bot en en-tête, page 1 SYSTEM encadrée',
+        /M O B - X - U L T R A/.test(firstText) &&
+        /Page : 1\/5 — 𝗦𝘆𝘀𝘁𝗲𝗺 · 𝗣𝗿𝗶𝘃𝗮𝗰𝘆/.test(firstText) &&
+        /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(firstText) && /╭──⫷⫸ 𝗣𝗿𝗶𝘃𝗮𝗰𝘆 ⫷⫸──╮/.test(firstText) &&
+        firstText.trimEnd().endsWith('╰────────────────╯') &&
+        cards.every((c) => (c.body?.text || '').length > 750 && (c.body?.text || '').split('\n').length > 52),
+      '.menu2 : carrousel interactif (1 message) — 5 cartes, photo du bot, texte assez long pour le « Voir plus » de WhatsApp',
     );
     assert(
       cardButtons.length === 3 &&
@@ -916,32 +920,36 @@ async function main() {
         cardButtons.some((b) => b.name === 'cta_url' && JSON.parse(b.buttonParamsJson).url === config.waChannelUrl) &&
         cardButtons.some((b) => b.name === 'cta_url' && JSON.parse(b.buttonParamsJson).url === config.pairUrl) &&
         !cardButtons.some((b) => /[◀▶]/.test(JSON.parse(b.buttonParamsJson).display_text || '')) &&
-        cards.every((c) => (c.nativeFlowMessage?.buttons || []).length === 3 && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:next') && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:prev')),
-      '.menu2 : chaque carte a 📍 PING, 📢 CHANNEL, 🌐 CONNECT — aucun bouton ◀️/▶️ (glissement manuel)',
+        !cardButtons.some((b) => /voir plus/i.test(b.buttonParamsJson || '')) &&
+        cards.every((c) => (c.nativeFlowMessage?.buttons || []).length === 3 && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:next') && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:prev') && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('more')),
+      '.menu2 : chaque carte a 📍 PING, 📢 CHANNEL, 🌐 CONNECT — aucun bouton ◀️/▶️ ni bouton « Voir plus »',
     );
     assert(
       !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
       '.menu2 : aucune URL visible dans le carrousel (liens seulement dans les boutons)',
     );
 
-    // Une page par bloc (13 pages) ; au-delà de 10 cartes, les derniers blocs sont regroupés.
+    // 5 pages regroupées couvrant toutes les rubriques, dans l'ordre.
     const pages = bot.bookPages();
-    const pageIndex = (key) => pages.findIndex((pg) => pg.key === key);
+    const pageKeys = pages.map((pg) => pg.key);
+    const expectedGroups = ['system+privacy', 'chat+media+audio', 'converter+logo', 'group+ai', 'personal+game+fun+compliment'];
     assert(
-      pages.length === registry.ORDER.length &&
-        pages.every((pg, i) => pg.text.includes(`Page : ${i + 1}/${pages.length}`)) &&
-        ['audio', 'converter', 'logo'].every((k) => pageIndex(k) > 0 && pages[pageIndex(k)].title === registry.CATEGORIES[k].title && pages[pageIndex(k)].text.includes('╭──⫷⫸ ' + registry.CATEGORIES[k].title + ' ⫷⫸──╮')),
-      '.menu2 : une page par bloc dans l\'ordre, dont AUDIO, CONVERTER et LOGO (avec leurs commandes)',
+      pages.length === 5 &&
+        JSON.stringify(pageKeys) === JSON.stringify(expectedGroups) &&
+        pages.every((pg, i) => pg.text.includes(`Page : ${i + 1}/${pages.length}`) && pg.text.includes('╭──⫷⫸ ') && pg.text.trimEnd().endsWith('╰────────────────╯')) &&
+        pages.every((pg, i) => pg.sections.every((sec) => sec.items.length > 0 && pg.text.includes('╭──⫷⫸ ' + sec.title + ' ⫷⫸──╮') && sec.items.every((it) => pg.text.includes('│☇ ' + it)))),
+      '.menu2 : 5 pages regroupées dans l\'ordre (System·Privacy / Chat·Media·Audio / Converter·Logo / Group·AI / Personal·Game·Adver·Compliment), chaque rubrique encadrée',
     );
     const allCards = cardsText.join('\n');
     const absentBook = registry.list().filter((cmd) => !allCards.includes(`│☇ .${cmd.menuLabel || cmd.name}`)).map((cmd) => cmd.name);
     assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent dans le carrousel', absentBook.slice(0, 8).join(', '));
     assert(
-      cardsText[1].includes('𝗣𝗿𝗶𝘃𝗮𝗰𝘆') && cardsText[2].includes('𝗖𝗵𝗮𝘁') && cardsText[3].includes('𝗠𝗲𝗱𝗶𝗮') &&
-        cardsText[4].includes('𝗔𝘂𝗱𝗶𝗼') && cardsText[5].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && cardsText[6].includes('𝗟𝗼𝗴𝗼') &&
-        cardsText[7].includes('𝗚𝗿𝗼𝘂𝗽') && cardsText[8].includes('AI') &&
-        /Page : 10-13\/13/.test(cardsText[9]) && cardsText[9].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && cardsText[9].includes('𝗚𝗮𝗺𝗲') && cardsText[9].includes('𝗔𝗱𝘃𝗲𝗿') && cardsText[9].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁'),
-      '.menu2 : cartes 1..9 = SYSTEM → AI, carte 10 = Personal · Game · Adver · Compliment (limite de 10 cartes WhatsApp)',
+      cardsText[1].includes('𝗖𝗵𝗮𝘁') && cardsText[1].includes('𝗠𝗲𝗱𝗶𝗮') && cardsText[1].includes('𝗔𝘂𝗱𝗶𝗼') &&
+        cardsText[2].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && cardsText[2].includes('𝗟𝗼𝗴𝗼') &&
+        cardsText[3].includes('𝗚𝗿𝗼𝘂𝗽') && cardsText[3].includes('AI') &&
+        cardsText[4].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && cardsText[4].includes('𝗚𝗮𝗺𝗲') && cardsText[4].includes('𝗔𝗱𝘃𝗲𝗿') && cardsText[4].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁') &&
+        /Page : 5\/5/.test(cardsText[4]),
+      '.menu2 : cartes 2..5 = Chat·Media·Audio, Converter·Logo, Group·AI, Personal·Game·Adver·Compliment',
     );
     const menuBodyNow = registry.getMainMenu(ctx);
     assert(['𝗔𝘂𝗱𝗶𝗼', '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', '𝗟𝗼𝗴𝗼'].every((t) => menuBodyNow.includes(`╭──⫷⫸ ${t} ⫷⫸──╮`)), '.menu : les nouveaux modules AUDIO, CONVERTER et LOGO sont visibles');

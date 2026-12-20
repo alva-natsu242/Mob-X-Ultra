@@ -72,11 +72,13 @@ function mainMenu({ prefix, botName, ownerName, userLabel, runtime, version, sec
 
 /* Page du menu « livre » (.menu2) : même encadrement que le menu simple —
    l'en-tête Mob-X-Ultra, puis le bloc de la rubrique (une page = un bloc). */
-function bookPage({ prefix, botName, ownerName, userLabel, runtime, version, section, page, pages }) {
+function bookPage({ prefix, botName, ownerName, userLabel, runtime, version, section, sections, page, pages }) {
+  const list = ((sections && sections.length ? sections : [section]) || []).filter(Boolean);
+  const title = list.map((item) => item.title).join(' · ');
   const head = [
     BOX_TOP,
     '> ✦  M O B - X - U L T R A  ✦',
-    `> ▸ Page : ${page}/${pages} — ${section.title}`,
+    `> ▸ Page : ${page}/${pages} — ${title}`,
     `> ▸ User : ${userLabel || '—'}`,
     `> ▸ Owner : ${ownerName || config.ownerName}`,
     `> ▸ Botnam : ${botName}`,
@@ -85,7 +87,8 @@ function bookPage({ prefix, botName, ownerName, userLabel, runtime, version, sec
     `> ▸ Version : ${version || config.menuVersion}`,
     BOX_BOTTOM,
   ].join('\n');
-  return [head, '', listBlock(section.title, section.items)].join('\n');
+  const blocks = list.map((item) => listBlock(item.title, item.items));
+  return [head, ...blocks].join('\n\n');
 }
 
 /* Message de bienvenue envoyé au propriétaire quand la session se connecte. */
