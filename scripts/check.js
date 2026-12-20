@@ -271,6 +271,56 @@ async function main() {
   await langCmd.run(langCtx(['de']));
   assert(/Langue actuelle/.test(langSent.at(-1)) && langState.lang === 'fr', 'i18n : langue inconnue refusée (reste en français)');
 
+  /* Traduction automatique FR → EN : les commandes qui écrivent leurs
+     réponses en français en dur répondent en anglais quand lang=en. */
+  section('Traduction anglaise (localize)');
+  const { localize } = require('../src/localize');
+  assert(
+    localize('🎛️ Mode actuel : *public*', 'en') === '🎛️ Current mode : *public*' &&
+      localize('🎛️ Mode actuel : *public*', 'fr') === '🎛️ Mode actuel : *public*',
+    'localize : « Mode actuel » traduit en anglais, texte français inchangé en mode fr',
+  );
+  assert(
+    localize('✅ Photo de profil mise à jour.', 'en') === '✅ Profile picture updated.' &&
+      localize('📖 Glisse ⬅️ ➡️', 'en') === '📖 Swipe ⬅️ ➡️' &&
+      localize('🔓 Groupe ouvert : tout le monde peut écrire.', 'en') === '🔓 Group open: everyone can write.' &&
+      localize('🔇 Groupe muet : seuls les administrateurs peuvent écrire.', 'en') === '🔇 Group muted: only admins can write.',
+    'localize : réponses en dur des commandes (profil, carrousel, groupe) traduites en anglais',
+  );
+  assert(
+    localize('Aucune cible. Réponds à son message, ou mentionne un membre, ou donne un numéro.', 'en') ===
+      'No target. Reply to their message, mention a member, or give a number.' &&
+      localize('Seul le propriétaire peut utiliser cette commande.', 'en') === 'Only the owner can use this command.' &&
+      localize("Tu dois d'abord me répondre à un message.", 'en') === 'You must first reply to a message.',
+    'localize : phrases complètes (permissions, cible, réponse à un message) traduites proprement',
+  );
+  assert(
+    localize('This is already in English, a simple message.', 'en') === 'This is already in English, a simple message.' &&
+      localize('Active settings', 'en') === 'Active settings' &&
+      localize('Bot online ✅', 'en') === 'Bot online ✅',
+    'localize : les textes déjà en anglais ne sont pas abîmés (a, on, mode, message, active…)',
+  );
+  assert(
+    localize('Lien : https://mob-x-ultra.vercel.app/pair — e-mail helpingdentsu@gmail.com', 'en') ===
+      'Link : https://mob-x-ultra.vercel.app/pair — email helpingdentsu@gmail.com' &&
+      localize('```\nconst mode = "public";\n```', 'en') === '```\nconst mode = "public";\n```',
+    'localize : URL, adresses e-mail et blocs de code laissés intacts',
+  );
+  assert(
+    localize('🗂️ *LISTE DES COMMANDES* (295)', 'en') === '🗂️ *COMMAND LIST* (295)' &&
+      localize('🌐 Langue actuelle : Français', 'en') === '🌐 Current language : French' &&
+      localize('Tape .menu pour le menu complet.', 'en') === 'Type .menu for the full menu.',
+    'localize : titres en majuscules et noms de langues traduits',
+  );
+  const locBot = Object.create(Object.getPrototypeOf(new (require('../src/bot').MobXBot)({ store: {} })));
+  locBot.store = { lang: 'en' };
+  assert(
+    locBot.localizePayload({ text: '✅ Activé' }).text === '✅ Enabled' &&
+      locBot.localizePayload({ image: Buffer.from('x'), caption: '📋 Copier le lien' }).caption === '📋 Copy the link' &&
+      (() => { locBot.store.lang = 'fr'; return locBot.localizePayload({ text: '✅ Activé' }).text === '✅ Activé'; })(),
+    'localize : bot.localizePayload traduit text/caption en mode en et ne touche à rien en mode fr',
+  );
+
   // Commandes système : .ping, .runtime, .botinfo suivent la langue.
   langState.lang = 'en';
   const pingOut = [];
@@ -911,14 +961,18 @@ async function main() {
         firstText.trimEnd().endsWith('╰────────────────╯'),
       '.menu2 : carrousel interactif (1 message à faire glisser) — 2 à 10 cartes, photo du bot en en-tête, texte de chaque page',
     );
+    const cardButtons = (cards[0]?.nativeFlowMessage?.buttons || []).map((b) => ({ name: b.name, params: JSON.parse(b.buttonParamsJson) }));
     assert(
-      cards.every((c) => c.nativeFlowMessage && (c.nativeFlowMessage.buttons || []).length === 0) &&
+      cards.every((c) => c.nativeFlowMessage && (c.nativeFlowMessage.buttons || []).length === 2) &&
+        cardButtons[0]?.name === 'quick_reply' && cardButtons[0]?.params?.display_text === '📃 MENU' && cardButtons[0]?.params?.id === 'menu2:menu' &&
+        cardButtons[1]?.name === 'cta_url' && cardButtons[1]?.params?.display_text === '📣 CHN' && cardButtons[1]?.params?.url === config.waChannelUrl &&
+        cards.every((c) => JSON.stringify(c.nativeFlowMessage.buttons) === JSON.stringify(cards[0].nativeFlowMessage.buttons)) &&
         cards.every((c) => !c.footer && Object.keys(c).sort().join(',') === 'body,header,nativeFlowMessage') &&
         cards.every((c) => (c.body?.text || '').length <= BOOK_LIMITS.maxChars && (c.body?.text || '').split('\n').length <= BOOK_LIMITS.maxLines) &&
         new Set(cardsText.map((t) => t.split('\n').length)).size === 1 &&
         !cardsText.join('\n').includes('menu2:') &&
         !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
-      '.menu2 : chaque carte garde nativeFlowMessage mais sans bouton ; ni footer ni URL ; cartes courtes (sans « Voir plus ») et de même hauteur (même nombre de lignes, pas d\'espace vide)',
+      '.menu2 : chaque carte garde nativeFlowMessage avec les boutons 📃 MENU (menu simple) et 📣 CHN (chaîne) ; ni footer ni URL dans le texte ; cartes courtes et de même hauteur (pas d\'espace vide)',
     );
     assert(
       !String(cards[0].footer?.text || '').trim() &&
@@ -966,6 +1020,17 @@ async function main() {
     assert(
       sent.length === 0 && (await bot.onButtonReply({ key: { remoteJid: '242060000001@s.whatsapp.net' } }, { id: 'menu2:prev' })) === false,
       '.menu2 : plus aucun changement de page par bouton (◀️ ▶️ ignorés)',
+    );
+
+    // Clic sur 📃 MENU : le menu simple (même contenu que .menu) est envoyé.
+    sent.length = 0;
+    await bot.onMessagesUpsert({ type: 'notify', messages: [clickMsg('menu2:menu', '📃 MENU')] });
+    const simpleMenuMsg = sent[0]?.content?.interactiveMessage;
+    assert(
+      sent.length === 1 && Boolean(simpleMenuMsg) && /M O B - X - U L T R A/.test(simpleMenuMsg.title || '') &&
+        simpleMenuMsg.buttons?.length === 2 && simpleMenuMsg.buttons.some((b) => /CONNECT/.test(b.buttonParamsJson)) &&
+        simpleMenuMsg.buttons.some((b) => /DEV/.test(b.buttonParamsJson)) && /𝗦𝘆𝘀𝘁𝗲𝗺/.test(simpleMenuMsg.title || ''),
+      '.menu2 : clic 📃 MENU → envoie le menu simple (photo + boutons CONNECT et DEV)',
     );
 
     // Repli : si WhatsApp refuse le carrousel, le menu simple part (photo + CONNECT / DEV).

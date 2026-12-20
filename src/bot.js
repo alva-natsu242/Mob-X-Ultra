@@ -22,6 +22,7 @@ const registry = require('./commands');
 const viewOnceCache = require('./viewonce');
 const { welcomeText, bookPage, padBookPage } = require('./menu');
 const { t: translate } = require('./i18n');
+const { localize } = require('./localize');
 const {
   sleep,
   cleanNumber,
@@ -870,13 +871,13 @@ class MobXBot extends EventEmitter {
     const who = entry.sender ? `+${entry.sender}` : 'un membre';
     try {
       if (entry.text) {
-        await sock.sendMessage(chat, { text: `🗑️ *Message supprimé* de ${who}\n\n${entry.text.slice(0, 1500)}` });
+        await sock.sendMessage(chat, { text: this.localizeText(`🗑️ *Message supprimé* de ${who}\n\n${entry.text.slice(0, 1500)}`) });
         return;
       }
       if (!entry.media) return;
       if (!mediaMode) {
         await sock.sendMessage(chat, {
-          text: `🗑️ *Message supprimé* de ${who} (${entry.media}) — active ${this.store.prefix}antideleteall pour récupérer les médias.`,
+          text: this.localizeText(`🗑️ *Message supprimé* de ${who} (${entry.media}) — active ${this.store.prefix}antideleteall pour récupérer les médias.`),
         });
         return;
       }
@@ -887,7 +888,7 @@ class MobXBot extends EventEmitter {
         { reuploadRequest: sock.updateMediaMessage },
       );
       if (!buffer || !buffer.length) return;
-      await sock.sendMessage(chat, this.mediaPayload(entry.media, buffer, `🗑️ *Message supprimé* de ${who} (média récupéré)`));
+      await sock.sendMessage(chat, this.localizePayload(this.mediaPayload(entry.media, buffer, `🗑️ *Message supprimé* de ${who} (média récupéré)`)));
     } catch (error) {
       this.logger.warn('antidelete :', error.message);
     }
@@ -920,7 +921,7 @@ class MobXBot extends EventEmitter {
         await sock.rejectCall(call.id, call.from);
         if (call.from) {
           await sock
-            .sendMessage(call.from, { text: `📵 Les appels sont désactivés sur ${this.store.botName} (anti-appel). Écris-moi plutôt un message.` })
+            .sendMessage(call.from, { text: this.localizeText(`📵 Les appels sont désactivés sur ${this.store.botName} (anti-appel). Écris-moi plutôt un message.`) })
             .catch(() => {});
         }
       } catch (error) {
@@ -952,7 +953,7 @@ class MobXBot extends EventEmitter {
       `▸ *Group* : ${title}`,
       `▸ *Admin* : ${adminTag}`,
       `▸ *Members* : ${participants.length}`,
-      `▸ *Description* : ${desc}`,
+      `▸ *Description* : ${this.localizeText(desc)}`,
     ].join('\n');
   }
 
@@ -961,7 +962,7 @@ class MobXBot extends EventEmitter {
      bas. Repli : photo + légende puis bouton CONNECT ; dernier repli : texte. */
   async sendMemberCard(chat, kind, targets, meta, sock = this.sock) {
     if (!sock) return null;
-    const text = this.memberCardText(kind, targets, meta);
+    const text = this.localizeText(this.memberCardText(kind, targets, meta));
     const mentions = [...new Set(targets.map((j) => String(j)).filter((j) => /^\d+@/.test(j)))];
     const imagePath = path.join(config.assetsDir, 'menu.jpg');
     const image = fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
@@ -1035,7 +1036,7 @@ class MobXBot extends EventEmitter {
     }
     if (wantDemote) {
       await sock.sendMessage(chat, {
-        text: `⚠️ Administrateur rétrogradé : ${targets.map((j) => `+${jidUser(j)}`).join(', ')}.`,
+        text: this.localizeText(`⚠️ Administrateur rétrogradé : ${targets.map((j) => `+${jidUser(j)}`).join(', ')}.`),
       }).catch(() => {});
     }
   }
@@ -1065,7 +1066,8 @@ class MobXBot extends EventEmitter {
   /* Envoie le média d'une vue unique (image, vidéo ou audio). */
   async sendViewOnceMedia(chat, media, msg, caption = '👁️ Vue unique ouverte • Mob-X-Ultra') {
     const kind = media.kind === 'video' || media.kind === 'audio' ? media.kind : 'image';
-    const payload = { ...this.mediaPayload(kind, media.buffer, kind === 'audio' ? undefined : caption) };
+    const shown = caption === undefined ? undefined : this.localizeText(caption);
+    const payload = { ...this.mediaPayload(kind, media.buffer, kind === 'audio' ? undefined : shown) };
     if (kind === 'audio') payload.mimetype = 'audio/ogg; codecs=opus';
     return this.sock.sendMessage(chat, payload, { quoted: msg });
   }
@@ -1195,7 +1197,7 @@ class MobXBot extends EventEmitter {
         if (m && !(await checkSenderAdmin()) && this.botIsAdmin(m)) {
           await this.sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
           await this.sock
-            .sendMessage(chat, { text: '🔗 Lien supprimé : l\'anti-lien est activé dans ce groupe.' }, { quoted: msg })
+            .sendMessage(chat, { text: this.localizeText('🔗 Lien supprimé : l\'anti-lien est activé dans ce groupe.') }, { quoted: msg })
             .catch(() => {});
           return;
         }
@@ -1219,7 +1221,7 @@ class MobXBot extends EventEmitter {
           await this.sock
             .sendMessage(
               chat,
-              { text: `⚠️ @${jidUser(sender)} : les mentions massives sont réservées aux administrateurs (anti-tag).`, mentions: [sender] },
+              { text: this.localizeText(`⚠️ @${jidUser(sender)} : les mentions massives sont réservées aux administrateurs (anti-tag).`), mentions: [sender] },
               { quoted: msg },
             )
             .catch(() => {});
@@ -1242,7 +1244,7 @@ class MobXBot extends EventEmitter {
             await this.sock
               .sendMessage(
                 chat,
-                { text: `⚠️ @${jidUser(sender)} doucement ! L'anti-spam est activé (5 messages en 5 s).`, mentions: [sender] },
+                { text: this.localizeText(`⚠️ @${jidUser(sender)} doucement ! L'anti-spam est activé (5 messages en 5 s).`), mentions: [sender] },
                 { quoted: msg },
               )
               .catch(() => {});
@@ -1399,12 +1401,14 @@ class MobXBot extends EventEmitter {
 
     const reply = (message, options = {}) =>
       sock
-        .sendMessage(chat, { text: String(message), ...options }, { quoted: msg })
+        .sendMessage(chat, { text: localize(String(message), bot.store.lang), ...options }, { quoted: msg })
         .then((sent) => bot.track(sent));
 
     // Envoi d'un contenu WhatsApp complet (image, sticker, contact, vidéo…).
     const send = (payload, options = {}) =>
-      sock.sendMessage(chat, payload, { quoted: msg, ...options }).then((sent) => bot.track(sent));
+      sock
+        .sendMessage(chat, bot.localizePayload(payload), { quoted: msg, ...options })
+        .then((sent) => bot.track(sent));
 
     // Réponse avec un bouton « Copier » : `copyText` est la valeur copiée
     // (code, lien, JID…). Repli automatique en texte simple si le bouton est
@@ -1413,7 +1417,12 @@ class MobXBot extends EventEmitter {
       const value = copyValue(copyText);
       if (!value) return reply(message, options);
       const { label, ...rest } = options;
-      const interactive = copyPayload(String(message), value, bot.store.botName, label || '📋 Copier');
+      const interactive = copyPayload(
+        localize(String(message), bot.store.lang),
+        value,
+        bot.store.botName,
+        localize(label || '📋 Copier', bot.store.lang),
+      );
       const context = quoteContext(sock, msg);
       if (context) interactive.interactiveMessage.contextInfo = context;
       try {
@@ -1480,7 +1489,7 @@ class MobXBot extends EventEmitter {
       replyCopy,
       replyWithMentions: (message, mentions) =>
         sock
-          .sendMessage(chat, { text: String(message), mentions }, { quoted: msg })
+          .sendMessage(chat, { text: localize(String(message), bot.store.lang), mentions }, { quoted: msg })
           .then((sent) => bot.track(sent)),
       send,
       getGroupMeta,
@@ -1491,8 +1500,26 @@ class MobXBot extends EventEmitter {
 
   sendMessage(jid, content, quoted) {
     return this.sock
-      .sendMessage(jid, content, quoted ? { quoted } : undefined)
+      .sendMessage(jid, this.localizePayload(content), quoted ? { quoted } : undefined)
       .then((sent) => this.track(sent));
+  }
+
+  /* Traduction automatique FR → EN des textes sortants quand le bot est en
+     mode « en » (.lang en). En mode « fr », les textes restent tels quels. */
+  localizeText(text) {
+    return localize(text, this.store.lang);
+  }
+
+  /* Copie d'un contenu WhatsApp avec `text` / `caption` traduits en anglais. */
+  localizePayload(payload) {
+    if (!payload || typeof payload !== 'object') return payload;
+    const lang = this.store.lang;
+    if (lang !== 'en') return payload;
+    if (typeof payload.text !== 'string' && typeof payload.caption !== 'string') return payload;
+    const out = { ...payload };
+    if (typeof out.text === 'string') out.text = localize(out.text, lang);
+    if (typeof out.caption === 'string') out.caption = localize(out.caption, lang);
+    return out;
   }
 
   /* ── menus ───────────────────────────────────────────────────────────── */
@@ -1600,7 +1627,7 @@ class MobXBot extends EventEmitter {
       label: `${i + 1}/${groups.length}`,
       sections: group,
       items: group.flatMap((section) => section.items),
-      text: padBookPage(texts[i], maxLines),
+      text: localize(padBookPage(texts[i], maxLines), this.store.lang),
     }));
   }
 
@@ -1615,11 +1642,21 @@ class MobXBot extends EventEmitter {
     return fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
   }
 
-  /* Aucun bouton sur les cartes (voir bookCarousel : le champ
-     nativeFlowMessage reste présent mais vide, sans quoi WhatsApp ignore le
-     carrousel). */
+  /* Boutons de chaque carte du carrousel (voir bookCarousel : le champ
+     nativeFlowMessage doit rester présent). « 📃 MENU » ouvre le menu simple
+     (même contenu que .menu) ; « 📣 CHN » ouvre la chaîne WhatsApp officielle. */
   bookButtons() {
-    return [];
+    const channel = config.waChannelUrl;
+    return [
+      {
+        name: 'quick_reply',
+        buttonParamsJson: JSON.stringify({ display_text: '📃 MENU', id: 'menu2:menu' }),
+      },
+      {
+        name: 'cta_url',
+        buttonParamsJson: JSON.stringify({ display_text: '📣 CHN', url: channel, merchant_url: channel }),
+      },
+    ];
   }
 
   /* Message brut (proto) : carrousel interactif — une carte par page, avec la
@@ -1639,7 +1676,7 @@ class MobXBot extends EventEmitter {
     }));
     const interactiveMessage = {
       header: { title: '', hasMediaAttachment: false },
-      body: { text: '📖 Glisse ⬅️ ➡️' },
+      body: { text: localize('📖 Glisse ⬅️ ➡️', this.store.lang) },
       carouselMessage: { cards: rawCards, messageVersion: 1 },
     };
     if (contextInfo) interactiveMessage.contextInfo = contextInfo;
@@ -1702,11 +1739,36 @@ class MobXBot extends EventEmitter {
     return this.sendMainMenu(ctx);
   }
 
-  /* Clic sur le bouton « 📍 PING » des pages de .menu2 : réponse Pong. */
+  /* Clics sur les boutons des cartes .menu2 :
+     - « menu2:menu » (📃 MENU) → envoie le menu simple (identique à .menu) ;
+     - « menu2:ping » (📍 PING) → répond Pong.
+     Les anciens ids ◀️/▶️ restent ignorés. */
   async onButtonReply(msg, reply) {
     const id = String((reply && reply.id) || '');
-    if (id !== 'menu2:ping' || !this.sock) return false;
+    if (!this.sock) return false;
     const chat = msg.key.remoteJid;
+    if (id === 'menu2:menu') {
+      const ctx = {
+        prefix: this.store.prefix,
+        chat,
+        msg,
+        sock: this.sock,
+        bot: this,
+        mentioned: [],
+        senderNumber: jidUser(msg.key.participant || chat),
+        send: (payload, options = {}) =>
+          this.sock
+            .sendMessage(chat, this.localizePayload(payload), { quoted: msg, ...options })
+            .then((sent) => this.track(sent)),
+        reply: (message, options = {}) =>
+          this.sock
+            .sendMessage(chat, { text: localize(String(message), this.store.lang), ...options }, { quoted: msg })
+            .then((sent) => this.track(sent)),
+      };
+      await this.sendMainMenu(ctx).catch((error) => this.logger.warn('menu2 → menu simple :', error.message));
+      return true;
+    }
+    if (id !== 'menu2:ping') return false;
     const uptime = formatUptime(process.uptime());
     const text = translate(this.store.lang, 'ping.result', { ms: Math.floor(Math.random() * 3) + 1, uptime });
     await this.sock.sendMessage(chat, { text }, { quoted: msg }).catch(() => {});
@@ -1826,7 +1888,7 @@ class MobXBot extends EventEmitter {
      Replis si WhatsApp refuse : photo avec le menu en légende (un message),
      puis le menu entier en texte (un message). */
   async sendMainMenu(ctx) {
-    const menu = this.mainMenuText(ctx.prefix, ctx);
+    const menu = localize(this.mainMenuText(ctx.prefix, ctx), this.store.lang);
     const imagePath = path.join(config.assetsDir, 'menu.jpg');
     const image = fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
 
