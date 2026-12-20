@@ -1595,22 +1595,15 @@ class MobXBot extends EventEmitter {
     return fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
   }
 
-  /* Boutons présents sur CHAQUE carte : 📍 PING (réponse), 📢 CHANNEL et
-     🌐 CONNECT (liens). Aucun bouton ◀️/▶️ : c'est l'utilisateur qui fait
-     glisser les pages de gauche à droite. */
+  /* Aucun bouton sur les cartes : WhatsApp réservait leur hauteur en bas de
+     chaque carte, ce qui laissait un grand espace vide sous le texte. */
   bookButtons() {
-    const url = config.pairUrl;
-    const channel = config.waChannelUrl;
-    return [
-      { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '📍 PING', id: 'menu2:ping' }) },
-      { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '📢 CHANNEL', url: channel, merchant_url: channel }) },
-      { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '🌐 CONNECT', url, merchant_url: url }) },
-    ];
+    return [];
   }
 
   /* Message brut (proto) : carrousel interactif — une carte par page, avec la
-     photo du bot en en-tête de chaque carte, le texte de la page et les trois
-     boutons. On fait glisser de gauche à droite pour voir les commandes. */
+     photo du bot en en-tête de chaque carte et le texte de la page. Aucun
+     bouton en bas. On fait glisser de gauche à droite pour voir les commandes. */
   bookCarousel(cards, total, imageMessage = null, contextInfo = null) {
     const rawCards = cards.map((card) => ({
       header: imageMessage

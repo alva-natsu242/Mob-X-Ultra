@@ -915,14 +915,11 @@ async function main() {
       '.menu2 : carrousel interactif (1 message) — 5 cartes, photo du bot, texte assez long pour le « Voir plus » de WhatsApp',
     );
     assert(
-      cardButtons.length === 3 &&
-        cardButtons.some((b) => b.name === 'quick_reply' && JSON.parse(b.buttonParamsJson).id === 'menu2:ping') &&
-        cardButtons.some((b) => b.name === 'cta_url' && JSON.parse(b.buttonParamsJson).url === config.waChannelUrl) &&
-        cardButtons.some((b) => b.name === 'cta_url' && JSON.parse(b.buttonParamsJson).url === config.pairUrl) &&
-        !cardButtons.some((b) => /[◀▶]/.test(JSON.parse(b.buttonParamsJson).display_text || '')) &&
-        !cardButtons.some((b) => /voir plus/i.test(b.buttonParamsJson || '')) &&
-        cards.every((c) => (c.nativeFlowMessage?.buttons || []).length === 3 && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:next') && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:prev') && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('more')),
-      '.menu2 : chaque carte a 📍 PING, 📢 CHANNEL, 🌐 CONNECT — aucun bouton ◀️/▶️ ni bouton « Voir plus »',
+      cardButtons.length === 0 &&
+        cards.every((c) => (c.nativeFlowMessage?.buttons || []).length === 0) &&
+        !JSON.stringify(cards.map((c) => c.nativeFlowMessage || {})).includes('menu2:') &&
+        !/PING|CHANNEL|CONNECT|Voir plus/i.test(JSON.stringify(cards.map((c) => c.nativeFlowMessage || {}))),
+      '.menu2 : aucun bouton en bas des cartes (ni PING/CHANNEL/CONNECT, ni ◀️/▶️, ni « Voir plus »)',
     );
     assert(
       !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
