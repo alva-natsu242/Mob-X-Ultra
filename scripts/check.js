@@ -925,6 +925,13 @@ async function main() {
       !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
       '.menu2 : aucune URL visible dans le carrousel (liens seulement dans les boutons)',
     );
+    assert(
+      cards.every((c) => !String(c.footer?.text || '').trim()) &&
+        !String(carousel?.footer?.text || '').trim() &&
+        !cardsText.join('\n').includes('Mob-X-Ultra · ') &&
+        (relayed[0].message?.interactiveMessage ? !JSON.stringify(relayed[0].message.interactiveMessage).includes('Mob-X-Ultra · ') : true),
+      '.menu2 : aucune signature « Mob-X-Ultra · 1/5 » en bas des cartes ni du carrousel',
+    );
 
     // 5 pages regroupées couvrant toutes les rubriques, dans l'ordre.
     const pages = bot.bookPages();

@@ -19,7 +19,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
   photo du bot en en-tête) que l'on **fait glisser de gauche à droite** avec le doigt. Chaque
   page est assez longue pour que WhatsApp la raccourcisse lui-même avec son **« Voir plus »**
   (les cartes ont ainsi la même hauteur, sans espace vide). En-tête bref : « 📖 Glisse ⬅️ ➡️ » ;
-  aucun bouton en bas des cartes (ils réservaient une hauteur vide sous le texte).
+  ni bouton ni signature en bas des cartes (ils réservaient de la hauteur vide sous le texte).
 - **`.tagall`** : photo du bot + légende encadrée (`╭──✿` / `│ ✦ TAG ALL ✦` / `╰──✿`, puis
   `❖ message`, `❖ 1. @numéro`, … et `🍃`), tous les membres mentionnés — accessible à tous.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
@@ -70,7 +70,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 | Commande | Rôle |
 | --- | --- |
 | `.menu` | Affiche le menu principal (photo + légende + boutons `🌐 CONNECT` et `👨‍💻 DEV`). Alias : `start`, `aide` |
-| `.menu2` | Menu en carrousel : 5 pages à faire glisser de gauche à droite (photo du bot, commandes encadrées, « Voir plus » de WhatsApp), sans boutons en bas des cartes. Alias : `book`, `livre` |
+| `.menu2` | Menu en carrousel : 5 pages à faire glisser de gauche à droite (photo du bot, commandes encadrées, « Voir plus » de WhatsApp), sans boutons ni signature en bas des cartes. Alias : `book`, `livre` |
 
 ### 🅾️ OWNER MENU — 6 commandes (propriétaire)
 
@@ -410,8 +410,9 @@ publique YouTube en repli) avant d'interroger davidcyril.
   longue : 1 System · Privacy, 2 Chat · Media · Audio, 3 Converter · Logo, 4 Group · AI,
   5 Personal · Game · Adver · Compliment. En-tête Mob-X-Ultra + un cadre
   `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique, photo `assets/menu.jpg` en en-tête
-  de carte. Aucun bouton en bas des cartes (les boutons `📍 PING`, `📢 CHANNEL`, `🌐 CONNECT`
-  réservaient leur hauteur et laissaient un grand vide sous le texte). Chaque carte dépasse la
+  de carte. Rien en bas des cartes : ni boutons (`📍 PING`, `📢 CHANNEL`, `🌐 CONNECT` retirés),
+  ni signature « Mob-X-Ultra · 1/5 » — ils réservaient de la hauteur et laissaient un grand vide
+  sous le texte. Chaque carte dépasse la
   longueur où WhatsApp coupe le texte : c'est donc WhatsApp qui affiche **« Voir plus »** à la fin. Texte
   d'en-tête bref : « 📖 Glisse ⬅️ ➡️ ». Envoi via `relayMessage` avec le nœud `biz` interactif
   (`native_flow`) — sans lui WhatsApp ignore le message. Si WhatsApp refuse le carrousel,

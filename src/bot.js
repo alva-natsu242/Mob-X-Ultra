@@ -1602,21 +1602,20 @@ class MobXBot extends EventEmitter {
   }
 
   /* Message brut (proto) : carrousel interactif — une carte par page, avec la
-     photo du bot en en-tête de chaque carte et le texte de la page. Aucun
-     bouton en bas. On fait glisser de gauche à droite pour voir les commandes. */
+     photo du bot en en-tête de chaque carte et le texte de la page. Ni bouton
+     ni signature en bas des cartes. On fait glisser de gauche à droite pour
+     voir les commandes. */
   bookCarousel(cards, total, imageMessage = null, contextInfo = null) {
     const rawCards = cards.map((card) => ({
       header: imageMessage
         ? { title: '', hasMediaAttachment: true, imageMessage }
         : { title: card.title, hasMediaAttachment: false },
       body: { text: card.text },
-      footer: { text: `${this.store.botName} · ${card.label || `${card.index + 1}/${total}`}` },
       nativeFlowMessage: { buttons: this.bookButtons() },
     }));
     const interactiveMessage = {
       header: { title: '', hasMediaAttachment: false },
       body: { text: '📖 Glisse ⬅️ ➡️' },
-      footer: { text: `${this.store.botName} · ${total} pages` },
       carouselMessage: { cards: rawCards, messageVersion: 1 },
     };
     if (contextInfo) interactiveMessage.contextInfo = contextInfo;
