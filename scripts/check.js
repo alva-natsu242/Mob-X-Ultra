@@ -872,35 +872,58 @@ async function main() {
     bot.sock.sendMessage = realSend;
     assert(fs.existsSync(path.join(config.assetsDir, 'menu.jpg')), 'photo du bot (assets/menu.jpg) présente pour .menu2 et .tagall');
 
-    // ── .menu2 : 5 pages, une photo + légende par page (plus de carrousel) ──
+    // ── .menu2 : carrousel de pages (glissement manuel, aucun bouton ◀️/▶️) ──
+    const relayed = [];
+    const relayTo = async (jid, message, options) => {
+      relayed.push({ jid, message, options });
+      return options?.messageId || 'RELAYED';
+    };
+    bot.sock.relayMessage = relayTo;
+    bot.sock.waUploadToServer = async () => ({});
+    const bLib = require('../src/baileys').lib;
+    const realPrepare = bLib.prepareWAMessageMedia;
+    bLib.prepareWAMessageMedia = async () => ({ imageMessage: { mimetype: 'image/jpeg', fileLength: 1234 } });
     sent.length = 0;
     await bot.handleMessage(
       { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK1' }, message: { conversation: '.menu2' } },
       { selfChat: true },
     );
-    const bookMsgs = sent.slice();
-    const bookTexts = bookMsgs.map((m) => m.content.caption || m.content.text || '');
-    const firstText = bookTexts[0] || '';
-    // Plus de carrousel interactif : WhatsApp lui imposait une hauteur fixe
-    // calée sur le texte complet (replié derrière « Voir plus »), d'où le grand
-    // vide sous chaque carte. Chaque page est un message photo + légende
-    // ordinaire, déplié sur place par « Lire plus » sans espace vide.
+    bLib.prepareWAMessageMedia = realPrepare;
+    const carousel = relayed[0]?.message?.interactiveMessage;
+    const cards = carousel?.carouselMessage?.cards || [];
+    const cardsText = cards.map((c) => c.body?.text || '');
+    const firstCard = cards[0] || {};
+    const firstText = cardsText[0] || '';
     assert(
-      bookMsgs.length === 5 &&
-        bookMsgs.every((m) => Buffer.isBuffer(m.content.image) && m.content.mimetype === 'image/jpeg' && !m.content.text) &&
-        bookMsgs.every((m) => !m.content.interactiveMessage && !m.content.nativeFlowMessage && !('buttons' in m.content)) &&
+      relayed.length === 1 &&
+        sent.length === 0 &&
+        Boolean(carousel) &&
+        cards.length === 5 &&
+        carousel.carouselMessage?.messageVersion === 1 &&
+        carousel.body?.text === '📖 Glisse ⬅️ ➡️' &&
+        (relayed[0].options?.additionalNodes || []).some((n) => n.tag === 'biz' && (n.content || []).some((c) => c.tag === 'interactive' && c.attrs?.type === 'native_flow')) &&
+        firstCard.header?.hasMediaAttachment === true &&
+        firstCard.header?.imageMessage?.mimetype === 'image/jpeg' &&
+        cards.every((c) => c.header?.imageMessage?.mimetype === 'image/jpeg') &&
         /M O B - X - U L T R A/.test(firstText) &&
         /Page : 1\/5 — 𝗦𝘆𝘀𝘁𝗲𝗺 · 𝗣𝗿𝗶𝘃𝗮𝗰𝘆/.test(firstText) &&
         /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(firstText) && /╭──⫷⫸ 𝗣𝗿𝗶𝘃𝗮𝗰𝘆 ⫷⫸──╮/.test(firstText) &&
-        firstText.trimEnd().endsWith('╰────────────────╯') &&
-        bookMsgs[0].options?.quoted?.key?.id === 'BAE5BOOK1' &&
-        bookMsgs.slice(1).every((m) => m.options?.quoted === undefined),
-      '.menu2 : 5 messages photo + légende (1 par page, ni carrousel ni boutons), seule la 1re page cite la commande',
+        firstText.trimEnd().endsWith('╰────────────────╯'),
+      '.menu2 : carrousel interactif (1 message à faire glisser) — 5 cartes, photo du bot en en-tête, texte de chaque page',
     );
     assert(
-      bookMsgs.every((m) => m.content.caption.length > 0 && m.content.caption.length <= 1024) &&
-        bookTexts.every((t) => !/https?:\/\//i.test(t) && !t.includes('Mob-X-Ultra · ') && !/📖 Glisse/.test(t)),
-      '.menu2 : chaque légende tient sous la limite WhatsApp (1024 caractères), sans URL ni signature « Mob-X-Ultra · 1/5 »',
+      cards.every((c) => !c.nativeFlowMessage && !c.footer && Object.keys(c).sort().join(',') === 'body,header') &&
+        cards.every((c) => (c.body?.text || '').length > 700) &&
+        !cardsText.join('\n').includes('menu2:') &&
+        !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
+      '.menu2 : aucune carte ne porte de nativeFlowMessage (même vide) ni de bouton : c’est lui qui réservait le grand vide sous le texte ; aucune URL visible',
+    );
+    assert(
+      cards.every((c) => c.header && Object.keys(c).sort().join(',') === 'body,header') &&
+        !String(cards[0].footer?.text || '').trim() &&
+        !cardsText.join('\n').includes('Mob-X-Ultra · ') &&
+        (relayed[0].message?.interactiveMessage ? !JSON.stringify(relayed[0].message.interactiveMessage).includes('Mob-X-Ultra · ') : true),
+      '.menu2 : chaque carte ne contient que l’en-tête photo et le texte (pas de bouton, pas de signature « Mob-X-Ultra · 1/5 »)',
     );
 
     // 5 pages regroupées couvrant toutes les rubriques, dans l'ordre.
@@ -911,21 +934,20 @@ async function main() {
       pages.length === 5 &&
         JSON.stringify(pageKeys) === JSON.stringify(expectedGroups) &&
         pages.every((pg, i) => pg.text.includes(`Page : ${i + 1}/${pages.length}`) && pg.text.includes('╭──⫷⫸ ') && pg.text.trimEnd().endsWith('╰────────────────╯')) &&
-        pages.every((pg) => pg.text.length <= 1024) &&
         pages.every((pg, i) => pg.sections.every((sec) => sec.items.length > 0 && pg.text.includes('╭──⫷⫸ ' + sec.title + ' ⫷⫸──╮') && sec.items.every((it) => pg.text.includes('│☇ ' + it)))) &&
-        JSON.stringify(bookTexts) === JSON.stringify(pages.map((pg) => pg.text)),
-      '.menu2 : 5 pages regroupées dans l\'ordre (System·Privacy / Chat·Media·Audio / Converter·Logo / Group·AI / Personal·Game·Adver·Compliment), chaque rubrique encadrée, chaque page ≤ 1024 caractères',
+        JSON.stringify(cardsText) === JSON.stringify(pages.map((pg) => pg.text)),
+      '.menu2 : 5 pages regroupées dans l\'ordre (System·Privacy / Chat·Media·Audio / Converter·Logo / Group·AI / Personal·Game·Adver·Compliment), chaque rubrique encadrée',
     );
-    const allCards = bookTexts.join('\n');
+    const allCards = cardsText.join('\n');
     const absentBook = registry.list().filter((cmd) => !allCards.includes(`│☇ .${cmd.menuLabel || cmd.name}`)).map((cmd) => cmd.name);
-    assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent dans les pages', absentBook.slice(0, 8).join(', '));
+    assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent dans le carrousel', absentBook.slice(0, 8).join(', '));
     assert(
-      bookTexts[1].includes('𝗖𝗵𝗮𝘁') && bookTexts[1].includes('𝗠𝗲𝗱𝗶𝗮') && bookTexts[1].includes('𝗔𝘂𝗱𝗶𝗼') &&
-        bookTexts[2].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && bookTexts[2].includes('𝗟𝗼𝗴𝗼') &&
-        bookTexts[3].includes('𝗚𝗿𝗼𝘂𝗽') && bookTexts[3].includes('AI') &&
-        bookTexts[4].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && bookTexts[4].includes('𝗚𝗮𝗺𝗲') && bookTexts[4].includes('𝗔𝗱𝘃𝗲𝗿') && bookTexts[4].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁') &&
-        /Page : 5\/5/.test(bookTexts[4]),
-      '.menu2 : pages 2..5 = Chat·Media·Audio, Converter·Logo, Group·AI, Personal·Game·Adver·Compliment',
+      cardsText[1].includes('𝗖𝗵𝗮𝘁') && cardsText[1].includes('𝗠𝗲𝗱𝗶𝗮') && cardsText[1].includes('𝗔𝘂𝗱𝗶𝗼') &&
+        cardsText[2].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && cardsText[2].includes('𝗟𝗼𝗴𝗼') &&
+        cardsText[3].includes('𝗚𝗿𝗼𝘂𝗽') && cardsText[3].includes('AI') &&
+        cardsText[4].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && cardsText[4].includes('𝗚𝗮𝗺𝗲') && cardsText[4].includes('𝗔𝗱𝘃𝗲𝗿') && cardsText[4].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁') &&
+        /Page : 5\/5/.test(cardsText[4]),
+      '.menu2 : cartes 2..5 = Chat·Media·Audio, Converter·Logo, Group·AI, Personal·Game·Adver·Compliment',
     );
     const menuBodyNow = registry.getMainMenu(ctx);
     assert(['𝗔𝘂𝗱𝗶𝗼', '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', '𝗟𝗼𝗴𝗼'].every((t) => menuBodyNow.includes(`╭──⫷⫸ ${t} ⫷⫸──╮`)), '.menu : les nouveaux modules AUDIO, CONVERTER et LOGO sont visibles');
@@ -951,22 +973,20 @@ async function main() {
       '.menu2 : plus aucun changement de page par bouton (◀️ ▶️ ignorés)',
     );
 
-    // Repli : si l'envoi photo + légende est refusé, chaque page part en texte.
+    // Repli : si WhatsApp refuse le carrousel, le menu simple part (photo + CONNECT / DEV).
+    relayed.length = 0;
     sent.length = 0;
-    bot.sock.sendMessage = async (jid, content, options) => {
-      if (content.image) throw new Error('photo refusée');
-      return realSend(jid, content, options);
-    };
+    bot.sock.relayMessage = async () => { throw new Error('carrousel refusé'); };
     await bot.handleMessage(
       { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK2' }, message: { conversation: '.menu2' } },
       { selfChat: true },
     );
-    const textPages = sent.map((m) => m.content.text || '');
+    const fallbackMenu = sent[0]?.content?.interactiveMessage;
     assert(
-      sent.length === 5 && sent.every((m) => !m.content.image && Boolean(m.content.text)) &&
-        JSON.stringify(textPages) === JSON.stringify(pages.map((pg) => pg.text)),
-      '.menu2 : photo refusée → chaque page part en texte seul (même contenu)',
+      sent.length === 1 && Boolean(fallbackMenu) && /M O B - X - U L T R A/.test(fallbackMenu.title || '') && fallbackMenu.buttons?.length === 2,
+      '.menu2 : carrousel refusé → repli sur le menu simple (photo + boutons 🌐 CONNECT et 👨‍💻 DEV)',
     );
+    bot.sock.relayMessage = relayTo;
     bot.sock.sendMessage = realSend;
 
     // ── .tagall : photo du bot + légende encadrée (modèle de la capture) ──

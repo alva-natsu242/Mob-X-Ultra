@@ -15,9 +15,10 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 - **294 commandes** rangées en 13 blocs (dont **Audio** : 21 effets ffmpeg, **Converter** : 29
   conversions stickers/images, **Logo** : 41 logos à partir d'un texte) — toutes visibles dans `.menu`.
 - **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende ; `.menu2`
-  (alias `book`, `livre`) envoie le même menu en **5 pages**, une photo `assets/menu.jpg` +
-  légende par page (messages ordinaires, sans carrousel ni bouton). WhatsApp déplie chaque
-  page sur place avec « Lire plus », sans le grand vide que le carrousel laissait sous le texte.
+  (alias `book`, `livre`) envoie le même menu en **carrousel** de 5 pages (photo du bot +
+  texte de la page) que l'on fait glisser de gauche à droite avec le doigt. Chaque carte ne
+  contient que l'en-tête photo et le texte : ni bouton, ni signature, ni champ
+  `nativeFlowMessage` (même vide) — c'est ce champ qui réservait le grand vide sous le texte.
 - **`.tagall`** : photo du bot + légende encadrée (`╭──✿` / `│ ✦ TAG ALL ✦` / `╰──✿`, puis
   `❖ message`, `❖ 1. @numéro`, … et `🍃`), tous les membres mentionnés — accessible à tous.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
@@ -68,7 +69,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 | Commande | Rôle |
 | --- | --- |
 | `.menu` | Affiche le menu principal (photo + légende + boutons `🌐 CONNECT` et `👨‍💻 DEV`). Alias : `start`, `aide` |
-| `.menu2` | Menu en 5 pages : une photo du bot + légende par page (commandes encadrées, « Lire plus » de WhatsApp), sans carrousel, sans bouton ni signature. Alias : `book`, `livre` |
+| `.menu2` | Menu en carrousel : 5 pages à faire glisser manuellement de gauche à droite (photo du bot + commandes encadrées), sans bouton, sans signature ni champ bouton vide sur les cartes. Alias : `book`, `livre` |
 
 ### 🅾️ OWNER MENU — 6 commandes (propriétaire)
 
@@ -469,17 +470,16 @@ publique YouTube en repli) avant d'interroger davidcyril.
 
 ## Nouveautés (v2.0 — menu carrousel, tagall façon capture, permissions, stabilité)
 
-- **`.menu2`** (`book`, `livre`) : le menu est envoyé en **5 messages photo + légende** (un par
-  page, `assets/menu.jpg` en photo), sans carrousel interactif : WhatsApp impose aux cartes
-  d'un carrousel une hauteur fixe calée sur le texte complet alors qu'il est replié derrière
-  « Voir plus », ce qui laissait un grand vide sous chaque carte (même sans bouton ni
-  signature). En message ordinaire, « Lire plus » déplie la page sur place, sans vide. Les 13
-  rubriques sont regroupées en 5 pages (1 System · Privacy, 2 Chat · Media · Audio,
-  3 Converter · Logo, 4 Group · AI, 5 Personal · Game · Adver · Compliment), chacune tenant
-  sous la limite WhatsApp de 1024 caractères de légende (en-tête bref + un cadre
-  `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique). Si la photo est refusée ou la
-  page trop longue, la page part en texte seul ; si le menu simple est demandé, `.menu` reste
-  inchangé.
+- **`.menu2`** (`book`, `livre`) : le menu est envoyé en **carrousel interactif** (un seul
+  message, `carouselMessage`) de **5 pages** que l'on fait glisser **manuellement de gauche à
+  droite** — aucun bouton `◀️`/`▶️`. Les 13 rubriques sont regroupées en 5 pages (1 System ·
+  Privacy, 2 Chat · Media · Audio, 3 Converter · Logo, 4 Group · AI, 5 Personal · Game ·
+  Adver · Compliment). Chaque carte ne contient **que** l'en-tête photo `assets/menu.jpg` et
+  le texte de la page (en-tête bref `> ✦ M O B - X - U L T R A ✦` + `Page : i/5`, puis un
+  cadre `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique) : ni bouton, ni signature, ni
+  champ `nativeFlowMessage` même vide — ce champ réservait le grand vide sous le texte. Envoi
+  via `relayMessage` avec le nœud `biz` interactif (`native_flow`). Si WhatsApp refuse le
+  carrousel, repli sur `.menu` (inchangé).
 - **`.menu`** : un seul message, photo + menu complet + boutons `🌐 CONNECT` et `👨‍💻 DEV`
   (`DEV_WHATSAPP_URL`, défaut `https://wa.me/242053323191`).
 - **Modules visibles** : `AUDIO` (21), `CONVERTER` (29) et `LOGO` (41) sont enregistrés dans le
