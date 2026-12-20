@@ -16,12 +16,16 @@ const { SessionManager } = require('./src/sessions');
 const { createServer } = require('./src/web/server');
 const { createTelegram } = require('./src/telegram');
 const { Accounts } = require('./src/accounts');
+const { createMailer } = require('./src/mailer');
 
 const logger = new Logger();
 const manager = new SessionManager({ logger });
 // Comptes du site (nom + mot de passe), partagés entre le site et le bot
 // Telegram : Telegram n'autorise le jumelage qu'après connexion sur le site.
 const accounts = new Accounts({ file: config.accountsFile, bootstrap: config.siteAccounts, logger });
+// E-mails du site (bienvenue, vérification, mot de passe oublié) : Resend ou
+// Brevo via RESEND_API_KEY / BREVO_API_KEY + MAIL_FROM. Sans clé, aucun envoi.
+const mailer = createMailer({ config, logger });
 const telegram = createTelegram({
   manager,
   accounts,
@@ -44,11 +48,19 @@ function banner(port) {
   logger.info(
     `  Telegram : ${config.telegramBotUrl || (config.telegramToken ? 'actif (/pair)' : 'non configuré (TELEGRAM_BOT_TOKEN)')}`,
   );
+  {
+    const m = mailer.describe();
+    logger.info(
+      m.provider
+        ? `  E-mails : ${m.provider} (expéditeur ${m.from})`
+        : '  E-mails : non configurés (RESEND_API_KEY ou BREVO_API_KEY + MAIL_FROM)',
+    );
+  }
   logger.info('╚══════════════════════════════════════════╝');
 }
 
 function listen(port, { primary = false } = {}) {
-  const server = createServer({ manager, accounts, logger });
+  const server = createServer({ manager, accounts, mailer, logger });
 
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {

@@ -209,7 +209,7 @@ class SessionManager {
 
   /* ── jumelage ────────────────────────────────────────────────────────── */
 
-  async requestPairing(rawNumber) {
+  async requestPairing(rawNumber, { owner = null } = {}) {
     const number = cleanNumber(rawNumber);
     if (!number || number.length < 8 || number.length > 15) {
       throw httpError('Numéro invalide : 8 à 15 chiffres, indicatif pays inclus (ex. 24206…).', 400);
@@ -241,7 +241,8 @@ class SessionManager {
       });
     }
 
-    const attempt = { id: randomId(8), sid: session.sid, createdAt: Date.now() };
+    // `owner` = nom du compte du site qui a demandé ce jumelage (jamais exposé).
+    const attempt = { id: randomId(8), sid: session.sid, createdAt: Date.now(), owner: owner ? String(owner) : null };
     this.attempts.set(attempt.id, attempt);
     this.trimAttempts();
 
@@ -317,6 +318,12 @@ class SessionManager {
       connected: linked.filter((session) => session.connected).length,
       max: this.max,
     };
+  }
+
+  /* Propriétaire (compte du site) d'une tentative de jumelage, ou null. */
+  attemptOwner(attemptId) {
+    const attempt = attemptId ? this.attempts.get(String(attemptId)) : null;
+    return attempt && attempt.owner ? attempt.owner : null;
   }
 
   status(attemptId = null) {

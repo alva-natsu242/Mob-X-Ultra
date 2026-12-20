@@ -15,11 +15,9 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 - **294 commandes** rangées en 13 blocs (dont **Audio** : 21 effets ffmpeg, **Converter** : 29
   conversions stickers/images, **Logo** : 41 logos à partir d'un texte) — toutes visibles dans `.menu`.
 - **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende ; `.menu2`
-  (alias `book`, `livre`) affiche le même menu **en carrousel** : 5 pages de commandes (la
-  photo du bot en en-tête) que l'on **fait glisser de gauche à droite** avec le doigt. Chaque
-  page est assez longue pour que WhatsApp la raccourcisse lui-même avec son **« Voir plus »**
-  (les cartes ont ainsi la même hauteur, sans espace vide). En-tête bref : « 📖 Glisse ⬅️ ➡️ » ;
-  ni bouton ni signature en bas des cartes (ils réservaient de la hauteur vide sous le texte).
+  (alias `book`, `livre`) envoie le même menu en **5 pages**, une photo `assets/menu.jpg` +
+  légende par page (messages ordinaires, sans carrousel ni bouton). WhatsApp déplie chaque
+  page sur place avec « Lire plus », sans le grand vide que le carrousel laissait sous le texte.
 - **`.tagall`** : photo du bot + légende encadrée (`╭──✿` / `│ ✦ TAG ALL ✦` / `╰──✿`, puis
   `❖ message`, `❖ 1. @numéro`, … et `🍃`), tous les membres mentionnés — accessible à tous.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
@@ -70,7 +68,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 | Commande | Rôle |
 | --- | --- |
 | `.menu` | Affiche le menu principal (photo + légende + boutons `🌐 CONNECT` et `👨‍💻 DEV`). Alias : `start`, `aide` |
-| `.menu2` | Menu en carrousel : 5 pages à faire glisser de gauche à droite (photo du bot, commandes encadrées, « Voir plus » de WhatsApp), sans boutons ni signature en bas des cartes. Alias : `book`, `livre` |
+| `.menu2` | Menu en 5 pages : une photo du bot + légende par page (commandes encadrées, « Lire plus » de WhatsApp), sans carrousel, sans bouton ni signature. Alias : `book`, `livre` |
 
 ### 🅾️ OWNER MENU — 6 commandes (propriétaire)
 
@@ -178,10 +176,57 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 > teste `https://<domaine>/healthz`. Si le déploiement est en échec, regarde ses logs
 > (*Deployments → View Logs*) avant de générer le domaine.
 
-## Site sur Vercel (optionnel)
+## Site sur Cloudflare Pages (ou Vercel)
 
-Le bot doit tourner sur Railway (connexion WhatsApp permanente) ; Vercel ne sert que la page
-de jumelage et relaie les appels à Railway. `vercel.json` (à la racine du dépôt) fait cela :
+Le bot doit tourner sur Railway (connexion WhatsApp permanente, comptes, envoi des e-mails) ;
+Cloudflare Pages (ou Vercel) ne sert que la page de jumelage et relaie les appels à Railway.
+
+### Cloudflare Pages — site + API
+
+Le dossier publié est `src/web/public` et il contient `_worker.js` : ce fichier Cloudflare
+sert les pages (`index.html`, `app.js`, `style.css`) et relaie uniquement `/api/*` et
+`/healthz` vers Railway (adresse par défaut `https://mob-x-ultra-production.up.railway.app`,
+modifiable avec la variable **`API_ORIGIN`** dans *Settings → Variables and Secrets* du
+projet Pages). Le cookie de session (`mx_auth`) et l'adresse du visiteur (limitation par IP)
+sont transmis au backend, et les liens des e-mails (`/?verify=…`, `/?reset=…`) retombent sur
+le site Pages.
+
+Sur Cloudflare Pages : **Create a project → Connect to Git** → dépôt `alva-natsu242/Mob-X-Ultra`,
+branche `main`, **Build output directory** = `src/web/public`, **Build command** vide →
+chaque push sur `main` redéploie le site. Renseigne ensuite sur **Railway** (pas sur Pages)
+les variables d'e-mails ci-dessous, puis **Redeploy** le service Railway.
+Vérification rapide : `https://<projet>.pages.dev/api/auth/me` doit répondre
+`{"ok":true,"user":null}`. Si le bot Railway change de domaine, mets à jour `API_ORIGIN`
+sur Pages (et `vercel.json` pour Vercel).
+
+### E-mails automatiques (bienvenue, vérification, mot de passe oublié)
+
+Les e-mails partent du serveur **Railway** (`src/mailer.js`, appels HTTPS avec `fetch`,
+aucune dépendance). Variables à mettre dans **Railway → Variables** (jamais dans le dépôt) :
+
+| Variable | Rôle |
+| --- | --- |
+| `RESEND_API_KEY` | clé API Resend (prioritaire) — [resend.com](https://resend.com) → API Keys |
+| `BREVO_API_KEY` | clé API Brevo (repli si Resend absent) — brevo.com → SMTP & API → API Keys |
+| `MAIL_FROM` | expéditeur vérifié chez le fournisseur, ex. `Mob-X-Ultra <no-reply@mondomaine.com>` |
+| `SITE_URL` | adresse publique du site (Pages), utilisée dans les liens des e-mails |
+
+- À la création d'un compte, deux e-mails partent automatiquement : le **bienvenue**
+  (objet `🎉 Bienvenue sur Mob-X-Ultra !`, texte « Félicitations ! 🥳 … L'équipe
+  Mob-X-Ultra. ») puis la **vérification de l'adresse** (lien valable 24 h).
+- **Mot de passe oublié** : lien de réinitialisation valable 1 h, qui déconnecte toutes les
+  sessions du compte.
+- Sans clé configurée, aucun e-mail n'est envoyé (journal : « e-mail non envoyé : aucun
+  fournisseur configuré ») ; le site reste pleinement utilisable et l'inscription répond
+  `mail: { welcome: false, verify: false }`.
+- Avec Resend en mode test (sans domaine vérifié), seul l'envoi vers ta propre adresse
+  fonctionne : utilise `onboarding@resend.dev` comme `MAIL_FROM` pour les essais, puis
+  vérifie ton domaine pour écrire à n'importe quelle adresse. Brevo demande aussi un
+  expéditeur validé.
+
+### Vercel (optionnel)
+
+`vercel.json` (à la racine du dépôt) fait cela :
 
 - il publie `src/web/public` (la page du site) ;
 - il relaie `/api/*` et `/healthz` vers l'adresse Railway du bot, écrite **en dur** dans
@@ -201,24 +246,44 @@ par défaut, la langue du navigateur est utilisée (français sinon).
 
 ## Connexion (site) — le bot Telegram reste ouvert
 
-Tout le contenu du site est derrière une connexion **nom + mot de passe** (aucun e-mail,
-aucun compte Google). Sans cookie de session valide, `/api/status` et `/api/pair` répondent
-`401` et la page n'affiche que l'écran de connexion.
+Tout le contenu du site est derrière une connexion **nom (ou e-mail) + mot de passe** (aucun
+compte Google). Sans cookie de session valide, `/api/status` et `/api/pair` répondent `401`
+et la page n'affiche que l'écran de connexion.
 
 - **Créer un compte** : sur l'écran de connexion, le bouton **« Créer un compte »**
   (« Create account » en anglais) retourne la carte et ouvre le formulaire d'inscription
-  (nom, mot de passe, confirmation — nom 3–24 caractères : lettres, chiffres, `_ . -` ;
-  mot de passe 6 caractères minimum). Le compte est créé par `POST /api/auth/register`
-  et la session s'ouvre tout de suite : l'utilisateur entre directement dans l'application
-  (jumelage WhatsApp, chaîne, BUY FILE, menu ☰…). Un nom déjà pris répond 409
-  « Ce nom est déjà pris. ». 20 inscriptions par IP toutes les 10 minutes maximum.
-  Un compte peut aussi être créé par l'admin : Telegram `/adduser <nom> <motdepasse>`,
+  (**nom** 3–24 caractères : lettres, chiffres, `_ . -` ; **adresse e-mail** ; **mot de passe**
+  6 caractères minimum + confirmation). Le compte est créé par `POST /api/auth/register`
+  (`{ name, email, password }`), la session s'ouvre tout de suite et l'utilisateur entre
+  directement dans l'application (jumelage WhatsApp, chaîne, BUY FILE, menu ☰…).
+  Deux e-mails partent automatiquement : le **bienvenue** et la **vérification**. Un nom déjà
+  pris répond 409 « Ce nom est déjà pris. » (`code: taken`), une adresse déjà utilisée 409
+  « Cette adresse e-mail est déjà utilisée. » (`code: emailTaken`), une adresse invalide 400
+  (`code: emailInvalid`). 20 inscriptions par IP toutes les 10 minutes maximum.
+  Un compte peut aussi être créé par l'admin **sans e-mail** : Telegram `/adduser <nom> <motdepasse>`,
   ou `SITE_ACCOUNTS="nom:motdepasse,…"` sur Railway (créés au démarrage s'ils n'existent
   pas encore). `/deluser <nom>` supprime un compte, `/users` liste les comptes, leur statut
   de connexion au site et la discussion Telegram reliée.
-- **Comptes** : `data/accounts.json` (mots de passe hachés scrypt + sel, jetons de session
-  aléatoires dont seul le SHA-256 est gardé). Session de 7 jours (cookie `mx_auth` HttpOnly,
-  SameSite=Lax), 10 essais de connexion par IP toutes les 10 minutes maximum.
+- **Connexion** : `POST /api/auth/login { name, password }` accepte le **nom du compte ou
+  l'adresse e-mail** (casse ignorée).
+- **Vérification de l'adresse e-mail** : le lien reçu (`/?verify=<jeton>`, valable 24 h,
+  à usage unique) est validé automatiquement à l'ouverture par `POST /api/auth/verify`.
+  Tant que l'adresse n'est pas vérifiée, un bandeau discret dans l'espace utilisateur propose
+  « Renvoyer l'e-mail » (`POST /api/auth/resend-verification`, connecté).
+- **Mot de passe oublié** : lien « Mot de passe oublié ? » sous le champ mot de passe →
+  `POST /api/auth/forgot { email }` envoie un lien `/?reset=<jeton>` (valable 1 h) si un
+  compte correspond. La réponse est toujours la même (`{ ok: true }`) que le compte existe ou
+  non ; 5 demandes par IP toutes les 10 minutes. Le lien ouvre le panneau « Nouveau mot de
+  passe » (`POST /api/auth/reset { token, password }`) : le mot de passe change, toutes les
+  sessions sont déconnectées et le jeton est consommé.
+- **Comptes** : `data/accounts.json` (mots de passe hachés scrypt + sel, jamais en clair ;
+  jetons de session, de vérification et de réinitialisation aléatoires dont seul le SHA-256
+  est gardé). Session de 7 jours (cookie `mx_auth` HttpOnly, SameSite=Lax), 10 essais de
+  connexion par IP toutes les 10 minutes maximum.
+- **Espace utilisateur séparé** : chaque tentative de jumelage appartient au compte qui l'a
+  demandée (`POST /api/pair`) ; `GET /api/status?attempt=<id>` ne la renvoie qu'à ce compte
+  (tentative d'un autre compte → `attempt: null`). Les comptes ne voient ni les appareils,
+  ni les numéros, ni les tentatives des autres.
 - **Bot Telegram** : aucune connexion n'est demandée pour jumeler. `/start` affiche le menu
   (photo + boutons), le bouton « 🔗 PAIR » montre directement les étapes de jumelage et
   `/pair <numéro>` fonctionne immédiatement, avec ou sans compte, sans aucun renvoi vers le site.
@@ -233,8 +298,8 @@ aucun compte Google). Sans cookie de session valide, `/api/status` et `/api/pair
 
 ## Jumelage sur le site
 
-0. Connecte-toi avec ton nom et ton mot de passe (bouton ☰ en haut à gauche pour Support,
-   CHN, BUY FILE et Déconnexion).
+0. Connecte-toi avec ton nom (ou ton e-mail) et ton mot de passe (bouton ☰ en haut à gauche
+   pour Support, CHN, BUY FILE et Déconnexion).
 1. Saisis le numéro WhatsApp à relier (indicatif pays inclus, sans « + »).
 2. Le site affiche un code de jumelage (ex. `K7QM-2XPD`) ; copie-le.
 3. Dans WhatsApp : **Appareils liés → Lier un appareil → Lier avec un numéro de téléphone**.
@@ -404,19 +469,17 @@ publique YouTube en repli) avant d'interroger davidcyril.
 
 ## Nouveautés (v2.0 — menu carrousel, tagall façon capture, permissions, stabilité)
 
-- **`.menu2`** (`book`, `livre`) : le menu est envoyé en **carrousel** interactif (un seul
-  message, `carouselMessage`) de **5 pages** que l'on fait glisser **manuellement de gauche à
-  droite** — aucun bouton `◀️`/`▶️`. Les 13 rubriques sont regroupées pour que chaque page soit
-  longue : 1 System · Privacy, 2 Chat · Media · Audio, 3 Converter · Logo, 4 Group · AI,
-  5 Personal · Game · Adver · Compliment. En-tête Mob-X-Ultra + un cadre
-  `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique, photo `assets/menu.jpg` en en-tête
-  de carte. Rien en bas des cartes : ni boutons (`📍 PING`, `📢 CHANNEL`, `🌐 CONNECT` retirés),
-  ni signature « Mob-X-Ultra · 1/5 » — ils réservaient de la hauteur et laissaient un grand vide
-  sous le texte. Chaque carte dépasse la
-  longueur où WhatsApp coupe le texte : c'est donc WhatsApp qui affiche **« Voir plus »** à la fin. Texte
-  d'en-tête bref : « 📖 Glisse ⬅️ ➡️ ». Envoi via `relayMessage` avec le nœud `biz` interactif
-  (`native_flow`) — sans lui WhatsApp ignore le message. Si WhatsApp refuse le carrousel,
-  repli sur `.menu`.
+- **`.menu2`** (`book`, `livre`) : le menu est envoyé en **5 messages photo + légende** (un par
+  page, `assets/menu.jpg` en photo), sans carrousel interactif : WhatsApp impose aux cartes
+  d'un carrousel une hauteur fixe calée sur le texte complet alors qu'il est replié derrière
+  « Voir plus », ce qui laissait un grand vide sous chaque carte (même sans bouton ni
+  signature). En message ordinaire, « Lire plus » déplie la page sur place, sans vide. Les 13
+  rubriques sont regroupées en 5 pages (1 System · Privacy, 2 Chat · Media · Audio,
+  3 Converter · Logo, 4 Group · AI, 5 Personal · Game · Adver · Compliment), chacune tenant
+  sous la limite WhatsApp de 1024 caractères de légende (en-tête bref + un cadre
+  `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique). Si la photo est refusée ou la
+  page trop longue, la page part en texte seul ; si le menu simple est demandé, `.menu` reste
+  inchangé.
 - **`.menu`** : un seul message, photo + menu complet + boutons `🌐 CONNECT` et `👨‍💻 DEV`
   (`DEV_WHATSAPP_URL`, défaut `https://wa.me/242053323191`).
 - **Modules visibles** : `AUDIO` (21), `CONVERTER` (29) et `LOGO` (41) sont enregistrés dans le

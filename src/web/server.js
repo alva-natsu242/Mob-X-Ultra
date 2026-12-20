@@ -7,17 +7,27 @@
  *
  *   GET  /healthz                          état pour Railway (compteurs)
  *   GET  /api/auth/me                      compte connecté (ou null)
- *   POST /api/auth/login  { name, password }  connexion (nom + mot de passe) → cookie HttpOnly
- *   POST /api/auth/register { name, password }  création libre d'un compte → cookie HttpOnly
+ *   POST /api/auth/login  { name, password }  connexion (nom OU e-mail + mot de passe) → cookie HttpOnly
+ *   POST /api/auth/register { name, email, password }  création d'un compte → cookie + e-mails
+ *   POST /api/auth/verify  { token }       vérifie l'adresse e-mail (lien reçu par e-mail)
+ *   POST /api/auth/resend-verification     renvoie l'e-mail de vérification (connecté)
+ *   POST /api/auth/forgot  { email }       demande un lien de réinitialisation (réponse identique que le compte existe ou non)
+ *   POST /api/auth/reset   { token, password }  nouveau mot de passe (lien reçu par e-mail)
  *   POST /api/auth/logout                  déconnexion (cookie effacé)
  *   GET  /api/status[?attempt=<id>]        état de LA tentative de jumelage du visiteur (connecté)
  *   POST /api/pair            { number }   demande un code pour ce numéro (connecté)
  *
  * Tout le contenu du site est derrière la connexion : sans cookie valide,
- * /api/status et /api/pair répondent 401. Une fois connecté, /api/status
- * n'expose ni la liste des appareils liés, ni le nombre de sessions, ni aucun
- * numéro. Les actions d'administration (redémarrage, déconnexion) passent par
- * WhatsApp (.restart, .logout) ou Telegram, jamais par le site.
+ * /api/status et /api/pair répondent 401. Une tentative de jumelage
+ * n'appartient qu'au compte qui l'a demandée : /api/status ne la renvoie
+ * qu'à ce compte. Une fois connecté, /api/status n'expose ni la liste des
+ * appareils liés, ni le nombre de sessions, ni aucun numéro. Les actions
+ * d'administration (redémarrage, déconnexion) passent par WhatsApp
+ * (.restart, .logout) ou Telegram, jamais par le site.
+ *
+ * E-mails (bienvenue, vérification, mot de passe oublié) : voir src/mailer.js
+ * (RESEND_API_KEY ou BREVO_API_KEY + MAIL_FROM). Sans clé, aucun e-mail n'est
+ * envoyé mais le site reste pleinement fonctionnel.
  */
 
 const http = require('http');
@@ -25,13 +35,16 @@ const fs = require('fs');
 const path = require('path');
 const { config } = require('../config');
 const { maskNumber } = require('../sessions');
-const { Accounts } = require('../accounts');
+const { Accounts, normalizeEmail, isValidEmail } = require('../accounts');
+const { createMailer, welcomeEmail, verifyEmail, resetEmail } = require('../mailer');
 
 const AUTH_COOKIE = 'mx_auth';
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 10;
 // Inscriptions : 20 créations (réussies ou non) par IP / 10 min.
 const REGISTER_MAX_PER_WINDOW = 20;
+// Demandes de réinitialisation : 5 par IP / 10 min.
+const FORGOT_MAX_PER_WINDOW = 5;
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -181,15 +194,62 @@ function serveStatic(req, res, pathname) {
   return true;
 }
 
-function createServer({ manager, logger, accounts }) {
+function createServer({ manager, logger, accounts, mailer }) {
   const auth =
     accounts ||
     new Accounts({ file: config.accountsFile, bootstrap: config.siteAccounts, logger });
+  const mail = mailer || createMailer({ config, logger });
+  const siteUrl = String(config.siteUrl || config.pairUrl || '').replace(/\/+$/, '');
 
   // Limitation des essais de connexion : LOGIN_MAX_ATTEMPTS par IP / 10 min.
   const loginAttempts = new Map();
   // Limitation des inscriptions : REGISTER_MAX_PER_WINDOW par IP / 10 min.
   const registerAttempts = new Map();
+  // Limitation des demandes de mot de passe oublié : FORGOT_MAX_PER_WINDOW par IP / 10 min.
+  const forgotAttempts = new Map();
+  // Propriétaire de chaque tentative de jumelage demandée via le site
+  // (filet de sécurité si le gestionnaire ne connaît pas encore le propriétaire).
+  const attemptOwners = new Map();
+
+  /* Fiche du compte renvoyée au navigateur (jamais le sel, le hachage, les jetons). */
+  function publicUser(user) {
+    if (!user) return null;
+    return {
+      name: user.name,
+      email: user.email || null,
+      emailVerified: Boolean(user.emailVerified),
+    };
+  }
+
+  function linkTo(query) {
+    return `${siteUrl}/?${query}`;
+  }
+
+  function rememberOwner(attemptId, owner) {
+    if (!attemptId || !owner) return;
+    attemptOwners.set(String(attemptId), String(owner));
+    while (attemptOwners.size > 2000) attemptOwners.delete(attemptOwners.keys().next().value);
+  }
+
+  function ownerOfAttempt(attemptId) {
+    const fromManager = typeof manager.attemptOwner === 'function' ? manager.attemptOwner(attemptId) : null;
+    return fromManager || attemptOwners.get(String(attemptId)) || null;
+  }
+
+  function tooManyForgot(ip) {
+    const now = Date.now();
+    const entry = forgotAttempts.get(ip);
+    if (!entry || entry.resetAt <= now) {
+      forgotAttempts.set(ip, { count: 0, resetAt: now + LOGIN_WINDOW_MS });
+      return false;
+    }
+    return entry.count >= FORGOT_MAX_PER_WINDOW;
+  }
+
+  function noteForgot(ip) {
+    const entry = forgotAttempts.get(ip);
+    if (entry) entry.count += 1;
+  }
 
   function tooManyRegistrations(ip) {
     const now = Date.now();
@@ -251,10 +311,10 @@ function createServer({ manager, logger, accounts }) {
   async function handleApi(req, res, url) {
     const pathname = url.pathname;
 
-    // ── Connexion au site (nom + mot de passe, sans e-mail ni Google) ──────
+    // ── Connexion au site (nom ou e-mail + mot de passe) ────────────────────
     if (pathname === '/api/auth/me' && (req.method === 'GET' || req.method === 'HEAD')) {
       const user = currentUser(req);
-      return sendJson(res, 200, { ok: true, user: user ? { name: user.name } : null });
+      return sendJson(res, 200, { ok: true, user: publicUser(user) });
     }
 
     if (req.method !== 'POST') {
@@ -281,7 +341,7 @@ function createServer({ manager, logger, accounts }) {
       }
       clearLoginAttempts(ip);
       res.setHeader('Set-Cookie', authCookie(session.token, session.maxAgeSeconds));
-      return sendJson(res, 200, { ok: true, user: { name: session.user.name } });
+      return sendJson(res, 200, { ok: true, user: publicUser(session.user) });
     }
 
     if (pathname === '/api/auth/register') {
@@ -290,14 +350,72 @@ function createServer({ manager, logger, accounts }) {
         return sendJson(res, 429, { ok: false, error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
       }
       noteRegistration(ip);
-      const created = auth.register(body.name, body.password);
+      const created = auth.register(body.name, body.password, body.email);
       if (!created.ok) {
-        const status = created.code === 'taken' ? 409 : 400;
+        const status = created.code === 'taken' || created.code === 'emailTaken' ? 409 : 400;
         return sendJson(res, status, { ok: false, code: created.code, error: created.error });
       }
       res.setHeader('Set-Cookie', authCookie(created.token, created.maxAgeSeconds));
       logger.info(`Nouveau compte créé : « ${created.user.name} ».`);
-      return sendJson(res, 201, { ok: true, user: { name: created.user.name } });
+      // E-mails automatiques : bienvenue (texte demandé) puis vérification de
+      // l'adresse. Un échec d'envoi ne remet jamais en cause le compte créé.
+      const welcome = welcomeEmail();
+      const welcomeSent = await mail.send({ to: created.user.email, subject: welcome.subject, text: welcome.text });
+      let verifySent = { ok: false };
+      if (created.verifyToken) {
+        const content = verifyEmail({
+          name: created.user.name,
+          url: linkTo(`verify=${encodeURIComponent(created.verifyToken)}`),
+        });
+        verifySent = await mail.send({ to: created.user.email, subject: content.subject, text: content.text });
+      }
+      logger.info(
+        `Compte « ${created.user.name} » : e-mail de bienvenue ${welcomeSent.ok ? 'envoyé' : 'non envoyé'}, vérification ${verifySent.ok ? 'envoyée' : 'non envoyée'}.`,
+      );
+      return sendJson(res, 201, {
+        ok: true,
+        user: publicUser(created.user),
+        mail: { welcome: Boolean(welcomeSent.ok), verify: Boolean(verifySent.ok) },
+      });
+    }
+
+    // ── Vérification de l'adresse e-mail (lien reçu par e-mail) ─────────────
+    if (pathname === '/api/auth/verify') {
+      const result = auth.verifyEmail(body.token);
+      if (!result.ok) return sendJson(res, 400, { ok: false, code: result.code, error: result.error });
+      logger.info(`Adresse e-mail vérifiée : « ${result.user.name} ».`);
+      return sendJson(res, 200, { ok: true, user: publicUser(result.user) });
+    }
+
+    // ── Mot de passe oublié : envoie un lien si le compte existe ────────────
+    if (pathname === '/api/auth/forgot') {
+      const ip = clientIp(req);
+      if (tooManyForgot(ip)) {
+        return sendJson(res, 429, { ok: false, error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+      }
+      noteForgot(ip);
+      const email = normalizeEmail(body.email);
+      if (!isValidEmail(email)) {
+        return sendJson(res, 400, { ok: false, code: 'emailInvalid', error: 'Adresse e-mail invalide (ex. nom@exemple.com).' });
+      }
+      const issued = auth.issueReset(email);
+      if (issued.ok) {
+        const content = resetEmail({ name: issued.name, url: linkTo(`reset=${encodeURIComponent(issued.token)}`) });
+        const sent = await mail.send({ to: issued.email, subject: content.subject, text: content.text });
+        logger.info(`Réinitialisation demandée pour « ${issued.name} » : e-mail ${sent.ok ? 'envoyé' : 'non envoyé'}.`);
+        if (!sent.ok) logger.warn('e-mail de réinitialisation non envoyé (voir ci-dessus : clé API ou MAIL_FROM manquant ?).');
+      }
+      // Réponse identique que l'adresse soit associée à un compte ou non.
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // ── Nouveau mot de passe (lien reçu par e-mail) ─────────────────────────
+    if (pathname === '/api/auth/reset') {
+      const result = auth.resetPassword(body.token, body.password);
+      if (!result.ok) return sendJson(res, 400, { ok: false, code: result.code, error: result.error });
+      res.setHeader('Set-Cookie', authCookie('', 0));
+      logger.info(`Mot de passe réinitialisé : « ${result.user.name} » (anciennes sessions déconnectées).`);
+      return sendJson(res, 200, { ok: true, user: publicUser(result.user) });
     }
 
     if (pathname === '/api/auth/logout') {
@@ -312,9 +430,25 @@ function createServer({ manager, logger, accounts }) {
       return sendJson(res, 401, { ok: false, code: 'auth', error: 'Connexion requise.' });
     }
 
+    // ── Renvoyer l'e-mail de vérification (compte connecté) ─────────────────
+    if (pathname === '/api/auth/resend-verification') {
+      if (!user.email) {
+        return sendJson(res, 400, { ok: false, code: 'noEmail', error: "Ce compte n'a pas d'adresse e-mail." });
+      }
+      if (user.emailVerified) {
+        return sendJson(res, 400, { ok: false, code: 'verified', error: 'Cette adresse e-mail est déjà vérifiée.' });
+      }
+      const issued = auth.issueVerify(user.name);
+      if (!issued.ok) return sendJson(res, 400, { ok: false, code: issued.code, error: issued.error });
+      const content = verifyEmail({ name: user.name, url: linkTo(`verify=${encodeURIComponent(issued.token)}`) });
+      const sent = await mail.send({ to: issued.email, subject: content.subject, text: content.text });
+      return sendJson(res, 200, { ok: true, sent: Boolean(sent.ok) });
+    }
+
     if (pathname === '/api/pair') {
       try {
-        const attempt = await manager.requestPairing(body.number);
+        const attempt = await manager.requestPairing(body.number, { owner: user.name });
+        if (attempt && attempt.id) rememberOwner(attempt.id, user.name);
         return sendJson(res, 202, { ok: true, attempt: manager.attemptView(attempt) });
       } catch (error) {
         logger.warn('API /api/pair :', error.message);
@@ -334,13 +468,19 @@ function createServer({ manager, logger, accounts }) {
       return sendJson(res, 401, { ok: false, code: 'auth', error: 'Connexion requise.' });
     }
     // Vue minimale : uniquement la tentative de jumelage demandée par CE
-    // visiteur. Aucune liste d'appareils, aucun numéro, rien sur les autres
-    // sessions (le projet est public).
+    // visiteur, et seulement si elle lui appartient. Aucune liste d'appareils,
+    // aucun numéro, rien sur les autres sessions ni sur les autres comptes
+    // (le projet est public).
     const attemptId = url.searchParams.get('attempt');
-    const view = attemptId ? manager.status(attemptId).attempt : null;
+    let view = null;
+    if (attemptId) {
+      const owner = ownerOfAttempt(attemptId);
+      const found = manager.status(attemptId).attempt;
+      if (found && (!owner || owner === user.name)) view = found;
+    }
     return sendJson(res, 200, {
       ok: true,
-      user: { name: user.name },
+      user: publicUser(user),
       status: {
         attempt: view,
         version: config.version,

@@ -614,6 +614,85 @@ svg {
   text-align: center;
 }
 
+/* Lien « Mot de passe oublié ? » sous le champ mot de passe (mêmes couleurs
+   que le bouton « Créer un compte »). */
+.gate-link {
+  display: block;
+  margin: -6px 0 14px auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--blue);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.gate-link:hover {
+  color: var(--blue-deep);
+}
+
+/* Message de confirmation « e-mail envoyé » (mot de passe oublié). */
+.gate .form-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(18, 64, 214, 0.25);
+  background: var(--sky-soft);
+  color: var(--ink);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+/* Bandeau discret « e-mail pas encore vérifié » dans l'espace utilisateur. */
+.verify-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: clamp(14px, 2vw, 22px);
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(18, 64, 214, 0.22);
+  background: var(--sky-soft);
+  color: var(--ink);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.verify-bar-text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.verify-bar-btn {
+  flex: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--blue);
+  background: var(--white);
+  color: var(--blue);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.verify-bar-btn:hover {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.verify-bar-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* ── Mise en page : intro à gauche, console à droite ─────────────────── */
 
 .layout {

@@ -114,6 +114,16 @@ const config = {
     .filter((value) => value.indexOf(':') > 0),
   accountsFile: path.join(process.env.DATA_DIR || path.join(ROOT, 'data'), 'accounts.json'),
 
+  // ── E-mails du site (bienvenue, vérification, mot de passe oublié) ───────
+  // Aucune clé dans le dépôt : tout passe par les variables d'environnement
+  // de l'hébergeur. RESEND_API_KEY (prioritaire) ou BREVO_API_KEY, avec
+  // MAIL_FROM = expéditeur vérifié chez le fournisseur.
+  mailResendKey: (process.env.RESEND_API_KEY || '').trim(),
+  mailBrevoKey: (process.env.BREVO_API_KEY || '').trim(),
+  mailFrom: (process.env.MAIL_FROM || '').trim(),
+  // Adresse publique du site, utilisée dans les liens des e-mails.
+  siteUrl: (process.env.SITE_URL || process.env.PAIR_URL || 'https://mob-x-ultra.vercel.app').replace(/\/+$/, ''),
+
   // ── Menu (en-tête) et bouton de jumelage ─────────────────────────────────
   // Nom affiché après « Owner : » dans le menu (OWNER_NAME, défaut natsu).
   ownerName: (process.env.OWNER_NAME || 'natsu').trim() || 'natsu',

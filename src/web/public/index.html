@@ -99,66 +99,146 @@
         </nav>
       </header>
 
-      <!-- Porte : connexion ou création de compte (nom + mot de passe, sans e-mail ni Google).
-           La carte se retourne entre les deux faces avec le bouton « Créer un compte ». -->
+      <!-- Porte : connexion (nom ou e-mail + mot de passe), création de compte
+           (nom, e-mail, mot de passe), mot de passe oublié et nouveau mot de
+           passe. La carte se retourne entre connexion et inscription ; les
+           panneaux « oublié » et « nouveau mot de passe » s'ouvrent dans la
+           face connexion. -->
       <section class="gate" id="gate" aria-labelledby="gate-title" hidden>
         <div class="gate-flip" id="gate-flip">
           <div class="gate-card gate-face gate-face-front" id="gate-login">
-            <p class="gate-kicker" data-i18n="gate.kicker">Accès réservé</p>
-            <h2 id="gate-title" data-i18n="gate.title">Connexion</h2>
-            <p class="gate-lede" data-i18n="gate.lede">
-              Entre le nom et le mot de passe de ton compte. Aucun e-mail, aucun compte Google.
-            </p>
-            <form id="login-form" novalidate>
-              <label class="field-label" for="login-name" data-i18n="gate.name">Nom du compte</label>
-              <div class="gate-field">
-                <input
-                  id="login-name"
-                  name="name"
-                  data-i18n-ph="gate.namePh"
-                  type="text"
-                  autocomplete="username"
-                  inputmode="text"
-                  minlength="3"
-                  maxlength="24"
-                  placeholder="ton nom"
-                  required
-                >
-              </div>
-              <label class="field-label" for="login-password" data-i18n="gate.password">Mot de passe</label>
-              <div class="gate-field">
-                <input
-                  id="login-password"
-                  name="password"
-                  type="password"
-                  autocomplete="current-password"
-                  minlength="6"
-                  placeholder="••••••"
-                  required
-                >
-              </div>
-              <p class="form-error" id="login-error" role="alert" hidden></p>
-              <button class="btn btn-primary btn-block" id="login-submit" type="submit">
-                <span id="login-submit-label" data-i18n="gate.submit">Entrer</span>
+            <div class="gate-pane" id="login-pane">
+              <p class="gate-kicker" data-i18n="gate.kicker">Accès réservé</p>
+              <h2 id="gate-title" data-i18n="gate.title">Connexion</h2>
+              <p class="gate-lede" data-i18n="gate.lede">
+                Entre le nom de ton compte (ou ton adresse e-mail) et ton mot de passe.
+              </p>
+              <form id="login-form" novalidate>
+                <label class="field-label" for="login-name" data-i18n="gate.name">Nom du compte ou e-mail</label>
+                <div class="gate-field">
+                  <input
+                    id="login-name"
+                    name="name"
+                    data-i18n-ph="gate.namePh"
+                    type="text"
+                    autocomplete="username"
+                    inputmode="text"
+                    minlength="3"
+                    maxlength="254"
+                    placeholder="ton nom ou nom@exemple.com"
+                    required
+                  >
+                </div>
+                <label class="field-label" for="login-password" data-i18n="gate.password">Mot de passe</label>
+                <div class="gate-field">
+                  <input
+                    id="login-password"
+                    name="password"
+                    type="password"
+                    autocomplete="current-password"
+                    minlength="6"
+                    placeholder="••••••"
+                    required
+                  >
+                </div>
+                <button class="gate-link" id="gate-forgot-link" type="button" data-i18n="gate.forgot">Mot de passe oublié ?</button>
+                <p class="form-error" id="login-error" role="alert" hidden></p>
+                <button class="btn btn-primary btn-block" id="login-submit" type="submit">
+                  <span id="login-submit-label" data-i18n="gate.submit">Entrer</span>
+                </button>
+              </form>
+              <button class="btn btn-ghost btn-block gate-switch" id="gate-show-register" type="button">
+                <span data-i18n="gate.create">Créer un compte</span>
               </button>
-            </form>
-            <button class="btn btn-ghost btn-block gate-switch" id="gate-show-register" type="button">
-              <span data-i18n="gate.create">Créer un compte</span>
-            </button>
-            <p class="fineprint" data-i18n="gate.fine">
-              Pas encore de compte ? Appuie sur « Créer un compte » : aucun e-mail n'est demandé.
-            </p>
+              <p class="fineprint" data-i18n="gate.fine">
+                Pas encore de compte ? Appuie sur « Créer un compte » : un e-mail et un mot de passe suffisent.
+              </p>
+            </div>
+
+            <!-- Mot de passe oublié : demande du lien par e-mail -->
+            <div class="gate-pane" id="gate-forgot" hidden>
+              <p class="gate-kicker" data-i18n="forgot.kicker">Mot de passe oublié</p>
+              <h2 data-i18n="forgot.title">Recevoir un lien</h2>
+              <p class="gate-lede" data-i18n="forgot.lede">
+                Entre l'adresse e-mail de ton compte : tu recevras un lien pour choisir un nouveau mot de passe (valable 1 heure).
+              </p>
+              <form id="forgot-form" novalidate>
+                <label class="field-label" for="forgot-email" data-i18n="gate.email">Adresse e-mail</label>
+                <div class="gate-field">
+                  <input
+                    id="forgot-email"
+                    name="email"
+                    type="email"
+                    autocomplete="email"
+                    inputmode="email"
+                    maxlength="254"
+                    data-i18n-ph="gate.emailPh"
+                    placeholder="nom@exemple.com"
+                    required
+                  >
+                </div>
+                <p class="form-error" id="forgot-error" role="alert" hidden></p>
+                <p class="form-note" id="forgot-ok" role="status" hidden></p>
+                <button class="btn btn-primary btn-block" id="forgot-submit" type="submit">
+                  <span id="forgot-submit-label" data-i18n="forgot.submit">Envoyer le lien</span>
+                </button>
+              </form>
+              <button class="btn btn-ghost btn-block gate-switch" id="forgot-back" type="button">
+                <span data-i18n="forgot.back">Retour à la connexion</span>
+              </button>
+            </div>
+
+            <!-- Nouveau mot de passe : ouvert depuis le lien reçu par e-mail -->
+            <div class="gate-pane" id="gate-reset" hidden>
+              <p class="gate-kicker" data-i18n="reset.kicker">Nouveau mot de passe</p>
+              <h2 data-i18n="reset.title">Choisir un mot de passe</h2>
+              <p class="gate-lede" data-i18n="reset.lede">
+                Entre un nouveau mot de passe (6 caractères minimum) pour ton compte. Tes autres appareils seront déconnectés.
+              </p>
+              <form id="reset-form" novalidate>
+                <label class="field-label" for="reset-password" data-i18n="reset.password">Nouveau mot de passe</label>
+                <div class="gate-field">
+                  <input
+                    id="reset-password"
+                    name="password"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="6"
+                    placeholder="••••••"
+                    required
+                  >
+                </div>
+                <label class="field-label" for="reset-confirm" data-i18n="reg.confirm">Confirmer le mot de passe</label>
+                <div class="gate-field">
+                  <input
+                    id="reset-confirm"
+                    name="confirm"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="6"
+                    placeholder="••••••"
+                    required
+                  >
+                </div>
+                <p class="form-error" id="reset-error" role="alert" hidden></p>
+                <button class="btn btn-primary btn-block" id="reset-submit" type="submit">
+                  <span id="reset-submit-label" data-i18n="reset.submit">Changer le mot de passe</span>
+                </button>
+              </form>
+              <button class="btn btn-ghost btn-block gate-switch" id="reset-back" type="button">
+                <span data-i18n="forgot.back">Retour à la connexion</span>
+              </button>
+            </div>
           </div>
 
           <div class="gate-card gate-face gate-face-back" id="gate-register" aria-labelledby="register-title" aria-hidden="true" inert>
             <p class="gate-kicker" data-i18n="reg.kicker">Nouveau compte</p>
             <h2 id="register-title" data-i18n="reg.title">Créer un compte</h2>
             <p class="gate-lede" data-i18n="reg.lede">
-              Choisis un nom et un mot de passe (6 caractères minimum). Ton compte est créé tout de
-              suite, sans e-mail, et tu entres directement dans l'application.
+              Choisis un nom, une adresse e-mail et un mot de passe (6 caractères minimum). Un e-mail de bienvenue et un lien de vérification te sont envoyés.
             </p>
             <form id="register-form" novalidate>
-              <label class="field-label" for="register-name" data-i18n="gate.name">Nom du compte</label>
+              <label class="field-label" for="register-name" data-i18n="gate.name2">Nom du compte</label>
               <div class="gate-field">
                 <input
                   id="register-name"
@@ -170,6 +250,20 @@
                   minlength="3"
                   maxlength="24"
                   placeholder="ton nom"
+                  required
+                >
+              </div>
+              <label class="field-label" for="register-email" data-i18n="gate.email">Adresse e-mail</label>
+              <div class="gate-field">
+                <input
+                  id="register-email"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  inputmode="email"
+                  maxlength="254"
+                  data-i18n-ph="gate.emailPh"
+                  placeholder="nom@exemple.com"
                   required
                 >
               </div>
@@ -206,13 +300,18 @@
               <span data-i18n="reg.back">J'ai déjà un compte — Se connecter</span>
             </button>
             <p class="fineprint" data-i18n="reg.fine">
-              Aucun e-mail n'est demandé : juste un nom et un mot de passe.
+              Ton mot de passe est enregistré chiffré (haché), jamais en clair.
             </p>
           </div>
         </div>
       </section>
 
       <div id="app" hidden>
+      <!-- Bandeau discret : e-mail pas encore vérifié (comptes créés avec e-mail) -->
+      <div class="verify-bar" id="verify-bar" role="status" hidden>
+        <span class="verify-bar-text" data-i18n="verify.pending">Ton adresse e-mail n'est pas encore vérifiée. Ouvre le lien reçu par e-mail.</span>
+        <button class="verify-bar-btn" id="verify-resend" type="button" data-i18n="verify.resend">Renvoyer l'e-mail</button>
+      </div>
       <main class="layout">
         <section class="intro" aria-labelledby="titre">
           <div class="emblem" aria-hidden="true">

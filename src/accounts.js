@@ -1,14 +1,22 @@
 'use strict';
 
 /*
- * Mob-X-Ultra — comptes du site (nom + mot de passe, sans e-mail ni Google).
+ * Mob-X-Ultra — comptes du site (nom, e-mail, mot de passe).
  *
  *   data/accounts.json :
- *     users.<nom> = { name, salt, hash, createdAt, lastLoginAt, telegramId, sessions: [{ h, exp }] }
+ *     users.<nom> = { name, email, emailVerified, salt, hash, createdAt, lastLoginAt,
+ *                     telegramId, sessions: [{ h, exp }], verify: { h, exp } | null,
+ *                     reset: { h, exp } | null }
  *
  * - Mots de passe : scrypt + sel aléatoire, comparaison à temps constant.
+ *   Jamais enregistrés ni journalisés en clair.
  * - Sessions du site : jeton aléatoire remis dans un cookie HttpOnly ; seul son
  *   empreinte SHA-256 est enregistrée. Valables 7 jours.
+ * - E-mail : la connexion accepte le nom du compte OU l'adresse e-mail. Les
+ *   jetons de vérification (24 h) et de réinitialisation (1 h) ne sont
+ *   enregistrés que hachés (SHA-256).
+ * - Les comptes créés sans e-mail (SITE_ACCOUNTS, Telegram /adduser) restent
+ *   valables : l'e-mail est facultatif pour create(), obligatoire pour register().
  * - Telegram : un compte peut être relié à une discussion Telegram. Le bot
  *   n'autorise le jumelage que si le compte s'est connecté sur le site
  *   (loginWindowMs), ou si la discussion est déjà reliée au compte.
@@ -23,12 +31,26 @@ const path = require('path');
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 30 * 60 * 1000;
+const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const RESET_TTL_MS = 60 * 60 * 1000;
 const NAME_RE = /^[a-z0-9_.-]{3,24}$/;
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 
 function normalizeName(raw) {
   return String(raw || '')
     .trim()
     .toLowerCase();
+}
+
+function normalizeEmail(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase();
+}
+
+function isValidEmail(raw) {
+  const email = normalizeEmail(raw);
+  return email.length >= 6 && email.length <= 254 && EMAIL_RE.test(email);
 }
 
 function hashPassword(password, salt) {
@@ -72,6 +94,10 @@ class Accounts {
     for (const user of Object.values(this.users)) {
       if (!Array.isArray(user.sessions)) user.sessions = [];
       user.sessions = user.sessions.filter((s) => s && s.exp > now);
+      if (user.verify && !(user.verify.exp > now)) user.verify = null;
+      if (user.reset && !(user.reset.exp > now)) user.reset = null;
+      if (user.email === undefined) user.email = null;
+      if (user.emailVerified === undefined) user.emailVerified = false;
     }
   }
 
@@ -95,11 +121,27 @@ class Accounts {
     return this.users[normalizeName(rawName)] || null;
   }
 
-  /* Fiche publique d'un compte (jamais le sel ni le hachage). */
+  getByEmail(rawEmail) {
+    const email = normalizeEmail(rawEmail);
+    if (!email) return null;
+    return Object.values(this.users).find((user) => user && user.email === email) || null;
+  }
+
+  /* Retrouve un compte par son nom OU par son adresse e-mail. */
+  resolve(rawId) {
+    const value = String(rawId || '').trim().toLowerCase();
+    if (!value) return null;
+    if (value.includes('@')) return this.getByEmail(value);
+    return this.get(value);
+  }
+
+  /* Fiche publique d'un compte (jamais le sel, le hachage ni les jetons). */
   view(user) {
     if (!user) return null;
     return {
       name: user.name,
+      email: user.email || null,
+      emailVerified: Boolean(user.emailVerified),
       createdAt: user.createdAt || null,
       lastLoginAt: user.lastLoginAt || null,
       telegramLinked: Boolean(user.telegramId),
@@ -112,24 +154,37 @@ class Accounts {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /* Crée un compte. Nom : 3-24 caractères (lettres, chiffres, _ . -). */
-  create(rawName, password) {
+  /* Crée un compte. Nom : 3-24 caractères (lettres, chiffres, _ . -).
+     E-mail facultatif ici (comptes SITE_ACCOUNTS / Telegram sans e-mail) ;
+     s'il est fourni, il doit être valide et unique. */
+  create(rawName, password, rawEmail) {
     const name = normalizeName(rawName);
     const pass = String(password || '');
     if (!NAME_RE.test(name)) {
-      return { ok: false, error: 'Nom invalide : 3 à 24 caractères (lettres, chiffres, _ . -).' };
+      return { ok: false, code: 'invalid', error: 'Nom invalide : 3 à 24 caractères (lettres, chiffres, _ . -).' };
     }
-    if (pass.length < 6) return { ok: false, error: 'Mot de passe trop court : 6 caractères minimum.' };
-    if (this.has(name)) return { ok: false, error: 'Ce nom est déjà pris.' };
+    if (pass.length < 6) return { ok: false, code: 'invalid', error: 'Mot de passe trop court : 6 caractères minimum.' };
+    const email = normalizeEmail(rawEmail);
+    if (email && !isValidEmail(email)) {
+      return { ok: false, code: 'emailInvalid', error: 'Adresse e-mail invalide (ex. nom@exemple.com).' };
+    }
+    if (this.has(name)) return { ok: false, code: 'taken', error: 'Ce nom est déjà pris.' };
+    if (email && this.getByEmail(email)) {
+      return { ok: false, code: 'emailTaken', error: 'Cette adresse e-mail est déjà utilisée.' };
+    }
     const salt = crypto.randomBytes(16).toString('hex');
     const user = {
       name,
+      email: email || null,
+      emailVerified: false,
       salt,
       hash: hashPassword(pass, salt),
       createdAt: new Date().toISOString(),
       lastLoginAt: null,
       telegramId: null,
       sessions: [],
+      verify: null,
+      reset: null,
     };
     this.users[name] = user;
     this.save();
@@ -156,9 +211,9 @@ class Accounts {
     return true;
   }
 
-  /* Vérifie nom + mot de passe (comparaison à temps constant). */
+  /* Vérifie identifiant (nom ou e-mail) + mot de passe (comparaison à temps constant). */
   verify(rawName, password) {
-    const user = this.get(rawName);
+    const user = this.resolve(rawName);
     if (!user) {
       // Travail factice pour ne pas révéler l'existence du compte par le temps.
       hashPassword(password || 'x', '00000000000000000000000000000000');
@@ -186,17 +241,110 @@ class Accounts {
     return { token, user: this.view(user), maxAgeSeconds: Math.floor(SESSION_TTL_MS / 1000) };
   }
 
-  /* Inscription libre : crée le compte puis ouvre tout de suite une session.
-     Renvoie { ok: true, token, user, maxAgeSeconds } ou { ok: false, code, error }
-     (code « taken » si le nom est déjà pris, « invalid » sinon). */
-  register(rawName, password) {
+  /* Inscription libre : nom + e-mail + mot de passe. Crée le compte, ouvre
+     tout de suite une session et prépare le jeton de vérification d'e-mail.
+     Renvoie { ok: true, token, user, maxAgeSeconds, verifyToken } ou
+     { ok: false, code, error } avec code : taken (nom pris), emailTaken,
+     emailInvalid, invalid. */
+  register(rawName, password, rawEmail) {
     const name = normalizeName(rawName);
-    if (this.has(name)) return { ok: false, code: 'taken', error: 'Ce nom est déjà pris.' };
-    const created = this.create(name, password);
-    if (!created.ok) return { ok: false, code: 'invalid', error: created.error };
-    const session = this.login(name, password);
-    if (!session) return { ok: false, code: 'invalid', error: "Création du compte impossible pour le moment." };
-    return { ok: true, ...session };
+    const pass = String(password || '');
+    const email = normalizeEmail(rawEmail);
+    if (!NAME_RE.test(name)) {
+      return { ok: false, code: 'invalid', error: 'Nom invalide : 3 à 24 caractères (lettres, chiffres, _ . -).' };
+    }
+    if (pass.length < 6) return { ok: false, code: 'invalid', error: 'Mot de passe trop court : 6 caractères minimum.' };
+    if (!isValidEmail(email)) {
+      return { ok: false, code: 'emailInvalid', error: 'Adresse e-mail invalide (ex. nom@exemple.com).' };
+    }
+    const created = this.create(name, pass, email);
+    if (!created.ok) return { ok: false, code: created.code, error: created.error };
+    const session = this.login(name, pass);
+    if (!session) return { ok: false, code: 'invalid', error: 'Création du compte impossible pour le moment.' };
+    const verify = this.issueVerify(name);
+    return { ok: true, ...session, verifyToken: verify.ok ? verify.token : null };
+  }
+
+  /* ── vérification de l'adresse e-mail ─────────────────────────────────── */
+
+  /* Prépare un jeton de vérification (valable 24 h). Seule son empreinte est
+     enregistrée ; le jeton en clair part uniquement dans l'e-mail. */
+  issueVerify(rawName) {
+    const user = this.get(rawName);
+    if (!user) return { ok: false, code: 'noAccount', error: 'Compte introuvable.' };
+    if (!user.email) return { ok: false, code: 'noEmail', error: "Ce compte n'a pas d'adresse e-mail." };
+    if (user.emailVerified) return { ok: false, code: 'verified', error: 'Cette adresse e-mail est déjà vérifiée.' };
+    const token = crypto.randomBytes(32).toString('hex');
+    const exp = Date.now() + VERIFY_TTL_MS;
+    user.verify = { h: hashToken(token), exp };
+    this.save();
+    return { ok: true, token, exp, name: user.name, email: user.email };
+  }
+
+  /* Confirme l'adresse e-mail à partir du jeton reçu par e-mail. */
+  verifyEmail(token) {
+    const raw = String(token || '').trim();
+    if (!/^[0-9a-f]{64}$/.test(raw)) {
+      return { ok: false, code: 'invalid', error: 'Lien de vérification invalide ou expiré.' };
+    }
+    const h = hashToken(raw);
+    const now = Date.now();
+    for (const user of Object.values(this.users)) {
+      const v = user.verify;
+      if (!v || !v.h || !(v.exp > now)) continue;
+      const a = Buffer.from(String(v.h), 'hex');
+      const b = Buffer.from(h, 'hex');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        user.emailVerified = true;
+        user.verify = null;
+        this.save();
+        return { ok: true, user: this.view(user) };
+      }
+    }
+    return { ok: false, code: 'invalid', error: 'Lien de vérification invalide ou expiré.' };
+  }
+
+  /* ── mot de passe oublié ──────────────────────────────────────────────── */
+
+  /* Prépare un jeton de réinitialisation (valable 1 h) pour l'adresse e-mail
+     indiquée. Renvoie { ok: false } sans détail si aucun compte ne correspond
+     (le serveur répond toujours la même chose au visiteur). */
+  issueReset(rawEmail) {
+    const user = this.getByEmail(rawEmail);
+    if (!user || !user.email) return { ok: false };
+    const token = crypto.randomBytes(32).toString('hex');
+    const exp = Date.now() + RESET_TTL_MS;
+    user.reset = { h: hashToken(token), exp };
+    this.save();
+    return { ok: true, token, exp, name: user.name, email: user.email };
+  }
+
+  /* Définit un nouveau mot de passe avec le jeton reçu par e-mail et
+     déconnecte toutes les sessions existantes. */
+  resetPassword(token, password) {
+    const pass = String(password || '');
+    if (pass.length < 6) return { ok: false, code: 'invalid', error: 'Mot de passe trop court : 6 caractères minimum.' };
+    const raw = String(token || '').trim();
+    if (!/^[0-9a-f]{64}$/.test(raw)) {
+      return { ok: false, code: 'invalid', error: 'Lien de réinitialisation invalide ou expiré.' };
+    }
+    const h = hashToken(raw);
+    const now = Date.now();
+    for (const user of Object.values(this.users)) {
+      const r = user.reset;
+      if (!r || !r.h || !(r.exp > now)) continue;
+      const a = Buffer.from(String(r.h), 'hex');
+      const b = Buffer.from(h, 'hex');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        user.salt = crypto.randomBytes(16).toString('hex');
+        user.hash = hashPassword(pass, user.salt);
+        user.sessions = [];
+        user.reset = null;
+        this.save();
+        return { ok: true, user: this.view(user) };
+      }
+    }
+    return { ok: false, code: 'invalid', error: 'Lien de réinitialisation invalide ou expiré.' };
   }
 
   /* Compte associé à un jeton de session du site (ou null). */
@@ -264,4 +412,13 @@ class Accounts {
   }
 }
 
-module.exports = { Accounts, normalizeName, SESSION_TTL_MS, LOGIN_WINDOW_MS };
+module.exports = {
+  Accounts,
+  normalizeName,
+  normalizeEmail,
+  isValidEmail,
+  SESSION_TTL_MS,
+  LOGIN_WINDOW_MS,
+  VERIFY_TTL_MS,
+  RESET_TTL_MS,
+};

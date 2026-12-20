@@ -13,6 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
 const SKIP = new Set(['node_modules', '.git', 'data', 'assets']);
@@ -871,66 +872,35 @@ async function main() {
     bot.sock.sendMessage = realSend;
     assert(fs.existsSync(path.join(config.assetsDir, 'menu.jpg')), 'photo du bot (assets/menu.jpg) présente pour .menu2 et .tagall');
 
-    // ── .menu2 : carrousel de pages (glissement manuel, aucun bouton ◀️/▶️) ──
-    const relayed = [];
-    const relayTo = async (jid, message, options) => {
-      relayed.push({ jid, message, options });
-      return options?.messageId || 'RELAYED';
-    };
-    bot.sock.relayMessage = relayTo;
-    bot.sock.waUploadToServer = async () => ({});
-    const bLib = require('../src/baileys').lib;
-    const realPrepare = bLib.prepareWAMessageMedia;
-    bLib.prepareWAMessageMedia = async () => ({ imageMessage: { mimetype: 'image/jpeg', fileLength: 1234 } });
+    // ── .menu2 : 5 pages, une photo + légende par page (plus de carrousel) ──
     sent.length = 0;
     await bot.handleMessage(
       { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK1' }, message: { conversation: '.menu2' } },
       { selfChat: true },
     );
-    bLib.prepareWAMessageMedia = realPrepare;
-    const carousel = relayed[0]?.message?.interactiveMessage;
-    const cards = carousel?.carouselMessage?.cards || [];
-    const cardsText = cards.map((c) => c.body?.text || '');
-    const firstCard = cards[0] || {};
-    const cardButtons = (firstCard.nativeFlowMessage?.buttons || []).slice();
-    // 5 pages regroupées : chaque carte est assez longue pour que WhatsApp la
-    // coupe lui-même avec « Voir plus » (même hauteur pour toutes, sans vide).
-    const firstText = cardsText[0] || '';
+    const bookMsgs = sent.slice();
+    const bookTexts = bookMsgs.map((m) => m.content.caption || m.content.text || '');
+    const firstText = bookTexts[0] || '';
+    // Plus de carrousel interactif : WhatsApp lui imposait une hauteur fixe
+    // calée sur le texte complet (replié derrière « Voir plus »), d'où le grand
+    // vide sous chaque carte. Chaque page est un message photo + légende
+    // ordinaire, déplié sur place par « Lire plus » sans espace vide.
     assert(
-      relayed.length === 1 &&
-        sent.length === 0 &&
-        Boolean(carousel) &&
-        cards.length === 5 &&
-        carousel.carouselMessage?.messageVersion === 1 &&
-        carousel.body?.text === '📖 Glisse ⬅️ ➡️' &&
-        (relayed[0].options?.additionalNodes || []).some((n) => n.tag === 'biz' && (n.content || []).some((c) => c.tag === 'interactive' && c.attrs?.type === 'native_flow')) &&
-        firstCard.header?.hasMediaAttachment === true &&
-        firstCard.header?.imageMessage?.mimetype === 'image/jpeg' &&
-        cards.every((c) => c.header?.imageMessage?.mimetype === 'image/jpeg') &&
+      bookMsgs.length === 5 &&
+        bookMsgs.every((m) => Buffer.isBuffer(m.content.image) && m.content.mimetype === 'image/jpeg' && !m.content.text) &&
+        bookMsgs.every((m) => !m.content.interactiveMessage && !m.content.nativeFlowMessage && !('buttons' in m.content)) &&
         /M O B - X - U L T R A/.test(firstText) &&
         /Page : 1\/5 — 𝗦𝘆𝘀𝘁𝗲𝗺 · 𝗣𝗿𝗶𝘃𝗮𝗰𝘆/.test(firstText) &&
         /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(firstText) && /╭──⫷⫸ 𝗣𝗿𝗶𝘃𝗮𝗰𝘆 ⫷⫸──╮/.test(firstText) &&
         firstText.trimEnd().endsWith('╰────────────────╯') &&
-        cards.every((c) => (c.body?.text || '').length > 750 && (c.body?.text || '').split('\n').length > 52),
-      '.menu2 : carrousel interactif (1 message) — 5 cartes, photo du bot, texte assez long pour le « Voir plus » de WhatsApp',
+        bookMsgs[0].options?.quoted?.key?.id === 'BAE5BOOK1' &&
+        bookMsgs.slice(1).every((m) => m.options?.quoted === undefined),
+      '.menu2 : 5 messages photo + légende (1 par page, ni carrousel ni boutons), seule la 1re page cite la commande',
     );
     assert(
-      cardButtons.length === 0 &&
-        cards.every((c) => (c.nativeFlowMessage?.buttons || []).length === 0) &&
-        !JSON.stringify(cards.map((c) => c.nativeFlowMessage || {})).includes('menu2:') &&
-        !/PING|CHANNEL|CONNECT|Voir plus/i.test(JSON.stringify(cards.map((c) => c.nativeFlowMessage || {}))),
-      '.menu2 : aucun bouton en bas des cartes (ni PING/CHANNEL/CONNECT, ni ◀️/▶️, ni « Voir plus »)',
-    );
-    assert(
-      !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
-      '.menu2 : aucune URL visible dans le carrousel (liens seulement dans les boutons)',
-    );
-    assert(
-      cards.every((c) => !String(c.footer?.text || '').trim()) &&
-        !String(carousel?.footer?.text || '').trim() &&
-        !cardsText.join('\n').includes('Mob-X-Ultra · ') &&
-        (relayed[0].message?.interactiveMessage ? !JSON.stringify(relayed[0].message.interactiveMessage).includes('Mob-X-Ultra · ') : true),
-      '.menu2 : aucune signature « Mob-X-Ultra · 1/5 » en bas des cartes ni du carrousel',
+      bookMsgs.every((m) => m.content.caption.length > 0 && m.content.caption.length <= 1024) &&
+        bookTexts.every((t) => !/https?:\/\//i.test(t) && !t.includes('Mob-X-Ultra · ') && !/📖 Glisse/.test(t)),
+      '.menu2 : chaque légende tient sous la limite WhatsApp (1024 caractères), sans URL ni signature « Mob-X-Ultra · 1/5 »',
     );
 
     // 5 pages regroupées couvrant toutes les rubriques, dans l'ordre.
@@ -941,19 +911,21 @@ async function main() {
       pages.length === 5 &&
         JSON.stringify(pageKeys) === JSON.stringify(expectedGroups) &&
         pages.every((pg, i) => pg.text.includes(`Page : ${i + 1}/${pages.length}`) && pg.text.includes('╭──⫷⫸ ') && pg.text.trimEnd().endsWith('╰────────────────╯')) &&
-        pages.every((pg, i) => pg.sections.every((sec) => sec.items.length > 0 && pg.text.includes('╭──⫷⫸ ' + sec.title + ' ⫷⫸──╮') && sec.items.every((it) => pg.text.includes('│☇ ' + it)))),
-      '.menu2 : 5 pages regroupées dans l\'ordre (System·Privacy / Chat·Media·Audio / Converter·Logo / Group·AI / Personal·Game·Adver·Compliment), chaque rubrique encadrée',
+        pages.every((pg) => pg.text.length <= 1024) &&
+        pages.every((pg, i) => pg.sections.every((sec) => sec.items.length > 0 && pg.text.includes('╭──⫷⫸ ' + sec.title + ' ⫷⫸──╮') && sec.items.every((it) => pg.text.includes('│☇ ' + it)))) &&
+        JSON.stringify(bookTexts) === JSON.stringify(pages.map((pg) => pg.text)),
+      '.menu2 : 5 pages regroupées dans l\'ordre (System·Privacy / Chat·Media·Audio / Converter·Logo / Group·AI / Personal·Game·Adver·Compliment), chaque rubrique encadrée, chaque page ≤ 1024 caractères',
     );
-    const allCards = cardsText.join('\n');
+    const allCards = bookTexts.join('\n');
     const absentBook = registry.list().filter((cmd) => !allCards.includes(`│☇ .${cmd.menuLabel || cmd.name}`)).map((cmd) => cmd.name);
-    assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent dans le carrousel', absentBook.slice(0, 8).join(', '));
+    assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent dans les pages', absentBook.slice(0, 8).join(', '));
     assert(
-      cardsText[1].includes('𝗖𝗵𝗮𝘁') && cardsText[1].includes('𝗠𝗲𝗱𝗶𝗮') && cardsText[1].includes('𝗔𝘂𝗱𝗶𝗼') &&
-        cardsText[2].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && cardsText[2].includes('𝗟𝗼𝗴𝗼') &&
-        cardsText[3].includes('𝗚𝗿𝗼𝘂𝗽') && cardsText[3].includes('AI') &&
-        cardsText[4].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && cardsText[4].includes('𝗚𝗮𝗺𝗲') && cardsText[4].includes('𝗔𝗱𝘃𝗲𝗿') && cardsText[4].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁') &&
-        /Page : 5\/5/.test(cardsText[4]),
-      '.menu2 : cartes 2..5 = Chat·Media·Audio, Converter·Logo, Group·AI, Personal·Game·Adver·Compliment',
+      bookTexts[1].includes('𝗖𝗵𝗮𝘁') && bookTexts[1].includes('𝗠𝗲𝗱𝗶𝗮') && bookTexts[1].includes('𝗔𝘂𝗱𝗶𝗼') &&
+        bookTexts[2].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && bookTexts[2].includes('𝗟𝗼𝗴𝗼') &&
+        bookTexts[3].includes('𝗚𝗿𝗼𝘂𝗽') && bookTexts[3].includes('AI') &&
+        bookTexts[4].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && bookTexts[4].includes('𝗚𝗮𝗺𝗲') && bookTexts[4].includes('𝗔𝗱𝘃𝗲𝗿') && bookTexts[4].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁') &&
+        /Page : 5\/5/.test(bookTexts[4]),
+      '.menu2 : pages 2..5 = Chat·Media·Audio, Converter·Logo, Group·AI, Personal·Game·Adver·Compliment',
     );
     const menuBodyNow = registry.getMainMenu(ctx);
     assert(['𝗔𝘂𝗱𝗶𝗼', '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', '𝗟𝗼𝗴𝗼'].every((t) => menuBodyNow.includes(`╭──⫷⫸ ${t} ⫷⫸──╮`)), '.menu : les nouveaux modules AUDIO, CONVERTER et LOGO sont visibles');
@@ -979,20 +951,23 @@ async function main() {
       '.menu2 : plus aucun changement de page par bouton (◀️ ▶️ ignorés)',
     );
 
-    // Repli : si WhatsApp refuse le carrousel, le menu simple part (photo + CONNECT / DEV).
-    relayed.length = 0;
+    // Repli : si l'envoi photo + légende est refusé, chaque page part en texte.
     sent.length = 0;
-    bot.sock.relayMessage = async () => { throw new Error('carrousel refusé'); };
+    bot.sock.sendMessage = async (jid, content, options) => {
+      if (content.image) throw new Error('photo refusée');
+      return realSend(jid, content, options);
+    };
     await bot.handleMessage(
       { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK2' }, message: { conversation: '.menu2' } },
       { selfChat: true },
     );
-    const fallbackMenu = sent[0]?.content?.interactiveMessage;
+    const textPages = sent.map((m) => m.content.text || '');
     assert(
-      sent.length === 1 && Boolean(fallbackMenu) && /M O B - X - U L T R A/.test(fallbackMenu.title || '') && fallbackMenu.buttons?.length === 2,
-      '.menu2 : carrousel refusé → repli sur le menu simple (photo + boutons 🌐 CONNECT et 👨‍💻 DEV)',
+      sent.length === 5 && sent.every((m) => !m.content.image && Boolean(m.content.text)) &&
+        JSON.stringify(textPages) === JSON.stringify(pages.map((pg) => pg.text)),
+      '.menu2 : photo refusée → chaque page part en texte seul (même contenu)',
     );
-    bot.sock.relayMessage = relayTo;
+    bot.sock.sendMessage = realSend;
 
     // ── .tagall : photo du bot + légende encadrée (modèle de la capture) ──
     const groupJid = '120363000000222222@g.us';
@@ -1371,11 +1346,25 @@ async function main() {
     'site : porte de connexion (#gate) avant le contenu (#app masqué au départ) + bouton Déconnexion',
   );
   assert(
-    /id="login-name"[\s\S]{0,300}?autocomplete="username"/.test(gateHtml) &&
+    /id="login-name"[\s\S]{0,420}?autocomplete="username"/.test(gateHtml) &&
+      /id="login-name"[\s\S]{0,420}?maxlength="254"/.test(gateHtml) &&
       /id="login-password"[\s\S]{0,120}?type="password"/.test(gateHtml) &&
-      !/type="email"|accounts\.google|google\.com\/|sign in with google/i.test(html) &&
-      !/type="email"/.test(gateHtml),
-    'site : connexion par nom + mot de passe uniquement (aucun e-mail, aucun compte Google)',
+      gateHtml.includes('id="gate-forgot-link"') && gateHtml.includes('data-i18n="gate.forgot">Mot de passe oublié ?') &&
+      gateHtml.includes('id="forgot-form"') && /id="forgot-email"[\s\S]{0,240}?type="email"/.test(gateHtml) &&
+      !/accounts\.google|google\.com\/|sign in with google/i.test(html),
+    'site : connexion par nom ou e-mail + mot de passe, lien « Mot de passe oublié ? » et panneau e-mail (aucun compte Google)',
+  );
+  assert(
+    gateHtml.includes('id="gate-reset"') && /id="gate-reset"[^>]*\bhidden\b/.test(gateHtml) &&
+      gateHtml.includes('id="reset-form"') && /id="reset-password"[\s\S]{0,200}?type="password"/.test(gateHtml) &&
+      /id="reset-confirm"[\s\S]{0,200}?type="password"/.test(gateHtml) && gateHtml.includes('id="reset-submit"') &&
+      /id="gate-forgot"[^>]*\bhidden\b/.test(gateHtml) && gateHtml.includes('id="forgot-ok"') && gateHtml.includes('id="forgot-submit"'),
+    'site : panneaux « Mot de passe oublié » et « Nouveau mot de passe » (lien ?reset=) masqués par défaut dans la carte',
+  );
+  assert(
+    /<div class="verify-bar" id="verify-bar"[^>]*\bhidden\b/.test(html) && html.includes('id="verify-resend"') &&
+      html.indexOf('id="verify-bar"') < html.indexOf('<main class="layout"'),
+    'site : bandeau discret de vérification d’e-mail (#verify-bar, masqué par défaut) avec bouton « Renvoyer l’e-mail »',
   );
   assert(
     appJs.includes("fetch('/api/auth/me'") && appJs.includes("fetch('/api/auth/login'") &&
@@ -1393,14 +1382,22 @@ async function main() {
       gateHtml.includes('id="gate-show-register"') && gateHtml.includes('data-i18n="gate.create">Créer un compte') &&
       gateHtml.includes('id="gate-show-login"') && gateHtml.includes('id="register-form"') &&
       /id="register-name"[\s\S]{0,300}?autocomplete="username"/.test(gateHtml) &&
+      /id="register-email"[\s\S]{0,240}?type="email"[\s\S]{0,260}?autocomplete="email"/.test(gateHtml) &&
+      gateHtml.indexOf('id="register-name"') < gateHtml.indexOf('id="register-email"') &&
+      gateHtml.indexOf('id="register-email"') < gateHtml.indexOf('id="register-password"') &&
       /id="register-password"[\s\S]{0,160}?type="password"[\s\S]{0,240}?autocomplete="new-password"/.test(gateHtml) &&
       /id="register-confirm"[\s\S]{0,160}?type="password"/.test(gateHtml) && gateHtml.includes('id="register-submit"') &&
       gateHtml.indexOf('id="gate-show-register"') < gateHtml.indexOf('id="gate-register"') &&
       html.indexOf('id="gate-register"') < html.indexOf('<div id="app"'),
-    'site : bouton « Créer un compte » + face d’inscription (nom, mot de passe, confirmation — sans e-mail)',
+    'site : bouton « Créer un compte » + face d’inscription (nom, e-mail, mot de passe, confirmation)',
   );
   assert(
     appJs.includes("fetch('/api/auth/register'") && appJs.includes('function setGateMode') &&
+      appJs.includes("body: JSON.stringify({ name, email, password })") &&
+      appJs.includes("fetch('/api/auth/forgot'") && appJs.includes("fetch('/api/auth/reset'") &&
+      appJs.includes("fetch('/api/auth/verify'") && appJs.includes("fetch('/api/auth/resend-verification'") &&
+      appJs.includes('function showLoginPane') && appJs.includes("'forgot.sent'") && appJs.includes("'reset.badLink'") &&
+      appJs.includes("'verify.pending'") && appJs.includes("'reg.emailTaken'") && appJs.includes("'/api/auth/verify'"),
       appJs.includes("classList.toggle('is-flipped'") && appJs.includes('function syncGateHeight') &&
       appJs.includes("'reg.taken': \"Ce nom est déjà pris.") && appJs.includes("'reg.taken': 'This name is already taken.") &&
       appJs.includes("'gate.create': 'Créer un compte'") && appJs.includes("'gate.create': 'Create account'") &&
@@ -1408,6 +1405,20 @@ async function main() {
       appJs.includes("'reg.mismatch': 'The two passwords do not match.'") && appJs.includes("'reg.welcome'") &&
       appJs.includes("showApp(data.user);\n        toast(t('reg.welcome'"),
     'app.js : la carte se retourne (Connexion ⇄ Créer un compte), inscription FR/EN puis entrée directe dans l’application',
+  );
+  assert(
+    /\.gate-link\s*\{/.test(css) && /\.gate \.form-note\s*\{/.test(css) && /\.verify-bar\s*\{/.test(css) && /\.verify-bar-btn\s*\{/.test(css),
+    'style.css : lien « Mot de passe oublié », message de confirmation et bandeau de vérification stylés comme le reste de la carte',
+  );
+  /* Proxy Cloudflare Pages : _worker.js relaie /api/* et /healthz vers Railway. */
+  const pagesWorker = fs.readFileSync(path.join(__dirname, '..', 'src', 'web', 'public', '_worker.js'), 'utf8');
+  assert(
+    pagesWorker.includes("const DEFAULT_API_ORIGIN = 'https://mob-x-ultra-production.up.railway.app'") &&
+      pagesWorker.includes("url.pathname.startsWith('/api/')") && pagesWorker.includes("url.pathname === '/healthz'") &&
+      pagesWorker.includes('env.ASSETS.fetch(request)') && pagesWorker.includes('API_ORIGIN') &&
+      pagesWorker.includes('set-cookie') && pagesWorker.includes('getSetCookie') && pagesWorker.includes('cf-connecting-ip') &&
+      !/sk_live|re_[A-Za-z0-9]{10,}|xkeysib-/.test(pagesWorker),
+    'Cloudflare Pages : _worker.js relaie /api/* et /healthz vers Railway (cookie, IP) et sert les fichiers statiques, sans secret',
   );
   assert(
     /\.gate-flip\s*\{[\s\S]*?perspective:/.test(css) && /\.gate-face\s*\{[\s\S]*?backface-visibility:\s*hidden/.test(css) &&
@@ -2213,6 +2224,76 @@ async function main() {
   const recentBefore = acc.isLoggedInRecently('tempo');
   acc.logout(accLogout.token);
   assert(recentBefore === true && acc.isLoggedInRecently('tempo') === false, 'Accounts : plus de connexion récente après logout');
+
+  /* E-mail : inscription, unicité, connexion par e-mail, vérification, réinitialisation. */
+  const accMail = acc.register('MailUser', 'secret123', ' Mail.User@Example.com ');
+  assert(
+    accMail.ok && accMail.user.name === 'mailuser' && accMail.user.email === 'mail.user@example.com' && accMail.user.emailVerified === false &&
+      /^[0-9a-f]{64}$/.test(accMail.verifyToken || '') && /^[0-9a-f]{64}$/.test(accMail.token || ''),
+    'Accounts : register avec e-mail (adresse normalisée, compte non vérifié, jetons de session et de vérification)',
+  );
+  assert(
+    acc.register('mail2', 'secret123', 'mail.user@example.com').code === 'emailTaken' &&
+      acc.register('mail2', 'secret123', 'pas-un-email').code === 'emailInvalid' &&
+      acc.register('mail2', 'secret123', '').code === 'emailInvalid' &&
+      acc.register('mail2', 'secret123').code === 'emailInvalid' &&
+      !acc.has('mail2'),
+    'Accounts : e-mail obligatoire, valide et unique à l’inscription (emailInvalid / emailTaken, aucun compte créé)',
+  );
+  assert(
+    acc.login('mail.user@example.com', 'secret123')?.user?.name === 'mailuser' &&
+      acc.login('MAIL.USER@EXAMPLE.COM', 'secret123')?.user?.name === 'mailuser' &&
+      acc.verify('mail.user@example.com', 'secret123')?.name === 'mailuser',
+    'Accounts : connexion par adresse e-mail (casse et espaces ignorés)',
+  );
+  const accRaw = fs.readFileSync(accFile, 'utf8');
+  assert(
+    accRaw.includes('mail.user@example.com') && !accRaw.includes(accMail.verifyToken) && !accRaw.includes(accMail.token) &&
+      !JSON.stringify(acc.list()).includes('"verify"') && !JSON.stringify(acc.list()).includes('"reset"') &&
+      acc.list().find((u) => u.name === 'mailuser').email === 'mail.user@example.com' && acc.list().find((u) => u.name === 'mailuser').emailVerified === false,
+    'Accounts : e-mail enregistré et exposé, jetons (session, vérification, réinitialisation) jamais en clair ni dans la fiche publique',
+  );
+  const accVerify = acc.issueVerify('mailuser');
+  assert(
+    accVerify.ok && /^[0-9a-f]{64}$/.test(accVerify.token) && accVerify.exp - Date.now() > 23 * 3600 * 1000 &&
+      acc.get('mailuser').verify.h !== accVerify.token && acc.get('mailuser').verify.h === crypto.createHash('sha256').update(accVerify.token).digest('hex'),
+    'Accounts : jeton de vérification haché (SHA-256), valable 24 h',
+  );
+  assert(
+    acc.verifyEmail('mauvais').ok === false && acc.verifyEmail('0'.repeat(64)).ok === false && acc.get('mailuser').emailVerified === false,
+    'Accounts : vérification refusée avec un jeton invalide (compte inchangé)',
+  );
+  const accVerified = acc.verifyEmail(accVerify.token);
+  assert(
+    accVerified.ok && accVerified.user.emailVerified === true && acc.verifyEmail(accVerify.token).ok === false &&
+      acc.issueVerify('mailuser').code === 'verified',
+    'Accounts : verifyEmail confirme l’adresse, le jeton est à usage unique',
+  );
+  assert(acc.issueVerify('inconnu').code === 'noAccount', 'Accounts : issueVerify sur un compte inconnu → noAccount');
+  acc.create('sanemail', 'secret123');
+  assert(acc.issueVerify('sanemail').code === 'noEmail', 'Accounts : compte sans e-mail (SITE_ACCOUNTS / Telegram) → pas de vérification possible');
+  assert(acc.issueReset('inconnu@example.com').ok === false && acc.issueReset('sanemail').ok === false, 'Accounts : issueReset sans compte ou sans e-mail → ok:false');
+  const accReset = acc.issueReset('mail.user@example.com');
+  const accResetSession = acc.login('mailuser', 'secret123');
+  assert(
+    accReset.ok && accReset.email === 'mail.user@example.com' && accReset.name === 'mailuser' &&
+      /^[0-9a-f]{64}$/.test(accReset.token) && acc.get('mailuser').reset.h !== accReset.token &&
+      accReset.exp - Date.now() > 59 * 60 * 1000 && !fs.readFileSync(accFile, 'utf8').includes(accReset.token),
+    'Accounts : jeton de réinitialisation haché (SHA-256), valable 1 h',
+  );
+  assert(
+    acc.resetPassword(accReset.token, '123').ok === false && acc.resetPassword('mauvais', 'nouveau123').ok === false &&
+      acc.resetPassword('0'.repeat(64), 'nouveau123').ok === false && Boolean(acc.login('mailuser', 'secret123')),
+    'Accounts : resetPassword refuse un mot de passe court ou un jeton invalide (ancien mot de passe intact)',
+  );
+  const accResetDone = acc.resetPassword(accReset.token, 'nouveau123');
+  assert(
+    accResetDone.ok && accResetDone.user.email === 'mail.user@example.com' && acc.session(accResetSession.token) === null &&
+      acc.session(accMail.token) === null && acc.login('mailuser', 'secret123') === null &&
+      acc.login('mail.user@example.com', 'nouveau123')?.user?.name === 'mailuser' &&
+      acc.resetPassword(accReset.token, 'encore123').ok === false,
+    'Accounts : resetPassword change le mot de passe, déconnecte toutes les sessions et consomme le jeton',
+  );
   fs.rmSync(accFile, { force: true });
 
   /* 8 ter. Telegram : jumelage OUVERT (aucune connexion site exigée) ------ */
@@ -2398,14 +2479,88 @@ async function main() {
   const http = require('http');
   const { createServer } = require('../src/web/server');
   const apiLogger = { info() {}, warn() {}, error() {}, debug() {} };
+
+  /* Module d'e-mail : bienvenue (texte exact demandé), envoi HTTPS via fetch
+     (Resend prioritaire, Brevo en repli) ; sans clé, envoi ignoré proprement. */
+  const { createMailer, welcomeEmail, verifyEmail, resetEmail } = require('../src/mailer');
+  const welcomeModel = welcomeEmail();
+  assert(
+    welcomeModel.subject === '🎉 Bienvenue sur Mob-X-Ultra !' &&
+      welcomeModel.text.startsWith('Félicitations ! 🥳') &&
+      welcomeModel.text.includes('Votre compte a été créé avec succès sur notre plateforme de pairing WhatsApp.') &&
+      welcomeModel.text.includes('Vous pouvez désormais vous connecter à votre espace personnel et associer votre bot WhatsApp.') &&
+      welcomeModel.text.includes('Merci de nous faire confiance !') &&
+      welcomeModel.text.includes("L'équipe Mob-X-Ultra."),
+    'mailer : e-mail de bienvenue (objet et texte exacts demandés)',
+  );
+  const mailCalls = [];
+  const resendMailer = createMailer({
+    config: { mailResendKey: 're_test_key', mailFrom: 'Mob-X-Ultra <no-reply@mob-x-ultra.test>' },
+    fetchImpl: async (url, opts) => {
+      mailCalls.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+      return { ok: true, status: 200, text: async () => '{}' };
+    },
+  });
+  const resendSent = await resendMailer.send({ to: 'u@example.com', subject: 'Sujet', text: 'Texte' });
+  const noKeyMailer = createMailer({ config: {}, logger: apiLogger });
+  const noKeySent = await noKeyMailer.send({ to: 'u@example.com', subject: 'Sujet', text: 'Texte' });
+  assert(
+    resendSent.ok && resendMailer.configured() && mailCalls.length === 1 && mailCalls[0].url === 'https://api.resend.com/emails' &&
+      mailCalls[0].headers.authorization === 'Bearer re_test_key' &&
+      mailCalls[0].body.from === 'Mob-X-Ultra <no-reply@mob-x-ultra.test>' &&
+      JSON.stringify(mailCalls[0].body.to) === JSON.stringify(['u@example.com']) && mailCalls[0].body.subject === 'Sujet' &&
+      noKeySent.ok === false && noKeySent.skipped === true && !noKeyMailer.configured() && noKeyMailer.describe().provider === null &&
+      (await noKeyMailer.send({ to: 'pas-un-email', subject: 'S', text: 'T' })).ok === false,
+    'mailer : envoi via l’API Resend (fetch, clé dans l’en-tête Authorization) ; sans clé, envoi ignoré proprement',
+  );
+  const brevoCalls = [];
+  const brevoMailer = createMailer({
+    config: { mailBrevoKey: 'xkeysib-test', mailFrom: 'no-reply@mob-x-ultra.test' },
+    fetchImpl: async (url, opts) => {
+      brevoCalls.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+      return { ok: true, status: 201, text: async () => '{}' };
+    },
+  });
+  assert(
+    brevoMailer.describe().provider === 'brevo' && (await brevoMailer.send({ to: 'v@example.com', subject: 'S', text: 'T' })).ok &&
+      brevoCalls[0].url === 'https://api.brevo.com/v3/smtp/email' && brevoCalls[0].headers['api-key'] === 'xkeysib-test' &&
+      brevoCalls[0].body.textContent === 'T' && brevoCalls[0].body.sender.email === 'no-reply@mob-x-ultra.test',
+    'mailer : repli Brevo (api.brevo.com, clé dans l’en-tête api-key)',
+  );
+  const mailLinkToken = (text, kind) => {
+    const m = String(text || '').match(new RegExp(`\\?${kind}=([0-9a-f]{64})`));
+    return m ? m[1] : '';
+  };
+  const verifyModel = verifyEmail({ name: 'bob', url: 'https://site.test/?verify=abc' });
+  const resetModel = resetEmail({ name: 'bob', url: 'https://site.test/?reset=abc' });
+  assert(
+    verifyModel.text.includes('Bonjour bob,') && verifyModel.text.includes('24 heures') && verifyModel.text.includes('https://site.test/?verify=abc') &&
+      resetModel.text.includes('1 heure') && resetModel.text.includes('https://site.test/?reset=abc') &&
+      !/token|secret/i.test(verifyModel.subject + resetModel.subject),
+    'mailer : modèles de vérification (lien 24 h) et de réinitialisation (lien 1 h)',
+  );
+
+  /* Gestionnaire simulé : suit le propriétaire de chaque tentative. */
+  const apiAttempts = new Map([['abc123', { id: 'abc123', state: 'code', code: 'ABCD1234', owner: 'alice' }]]);
+  const apiPairingCalls = [];
   const apiManager = {
     status(attemptId) {
-      return { attempt: attemptId === 'abc123' ? { id: 'abc123', state: 'code', code: 'ABCD1234' } : null };
+      const known = apiAttempts.get(String(attemptId));
+      return { attempt: known ? { id: known.id, state: known.state, code: known.code } : null };
     },
     attemptView(a) {
-      return a;
+      return a ? { id: a.id, state: a.state, code: a.code || null } : null;
     },
-    async requestPairing(number) {
+    attemptOwner(attemptId) {
+      return apiAttempts.get(String(attemptId))?.owner || null;
+    },
+    async requestPairing(number, opts = {}) {
+      apiPairingCalls.push({ number, owner: opts.owner || null });
+      if (number === '242060000099') {
+        const attempt = { id: 'pair999', state: 'code', code: 'ZZZZ9999', owner: opts.owner || null };
+        apiAttempts.set(attempt.id, attempt);
+        return attempt;
+      }
       const error = new Error('Numéro invalide.');
       error.status = 400;
       throw error;
@@ -2415,7 +2570,14 @@ async function main() {
   fs.rmSync(apiAccountsFile, { force: true });
   const apiAccounts = new Accounts({ file: apiAccountsFile });
   apiAccounts.create('alice', 'secret123');
-  const api = createServer({ manager: apiManager, logger: apiLogger, accounts: apiAccounts });
+  const apiMail = [];
+  const apiMailer = {
+    async send(message) {
+      apiMail.push(message);
+      return { ok: true };
+    },
+  };
+  const api = createServer({ manager: apiManager, logger: apiLogger, accounts: apiAccounts, mailer: apiMailer });
   await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
   const apiBase = `http://127.0.0.1:${api.address().port}`;
   const jsonPost = (route, payload, cookie = '') =>
@@ -2435,6 +2597,8 @@ async function main() {
     assert(noAuth.status === 401 && noAuthBody.ok === false && noAuthBody.code === 'auth' && typeof noAuthBody.error === 'string', 'GET /api/status sans connexion : 401 « Connexion requise. »');
     const noAuthPair = await jsonPost('/api/pair', { number: '242060000001' });
     assert(noAuthPair.status === 401 && (await noAuthPair.json()).code === 'auth', 'POST /api/pair sans connexion : 401');
+    const noAuthResend = await jsonPost('/api/auth/resend-verification', {});
+    assert(noAuthResend.status === 401, 'POST /api/auth/resend-verification sans connexion : 401');
 
     const wrong = await jsonPost('/api/auth/login', { name: 'alice', password: 'mauvais' });
     const wrongBody = await wrong.json();
@@ -2465,7 +2629,7 @@ async function main() {
     );
     const res2 = await fetch(`${apiBase}/api/status?attempt=abc123`, { headers: { cookie } });
     const body2 = await res2.json();
-    assert(body2.status.attempt?.id === 'abc123' && body2.status.attempt.code === 'ABCD1234', 'GET /api/status?attempt= : renvoie la tentative demandée');
+    assert(body2.status.attempt?.id === 'abc123' && body2.status.attempt.code === 'ABCD1234', 'GET /api/status?attempt= : renvoie la tentative du compte qui l’a demandée');
 
     const bad = await jsonPost('/api/pair', { number: 'abc' }, cookie);
     const badBody = await bad.json();
@@ -2482,34 +2646,73 @@ async function main() {
     const afterLogout = await fetch(`${apiBase}/api/status`, { headers: { cookie } });
     assert(afterLogout.status === 401, 'GET /api/status après déconnexion : 401');
 
-    // Inscription libre : crée le compte, ouvre la session, entre directement.
-    const reg = await jsonPost('/api/auth/register', { name: 'Bob', password: 'secret123' });
+    // ── Inscription libre : nom + e-mail + mot de passe ──────────────────────
+    apiMail.length = 0;
+    const regNoMail = await jsonPost('/api/auth/register', { name: 'Bob', password: 'secret123' });
+    const regNoMailBody = await regNoMail.json();
+    const regBadMail = await jsonPost('/api/auth/register', { name: 'Bob', email: 'pas-un-email', password: 'secret123' });
+    const regBadMailBody = await regBadMail.json();
+    assert(
+      regNoMail.status === 400 && regNoMailBody.code === 'emailInvalid' && /^Adresse e-mail invalide/.test(regNoMailBody.error) &&
+        regBadMail.status === 400 && regBadMailBody.code === 'emailInvalid' && !apiAccounts.has('bob') && apiMail.length === 0,
+      'POST /api/auth/register : e-mail obligatoire et valide (sinon 400 « Adresse e-mail invalide… », aucun compte, aucun e-mail)',
+    );
+
+    const reg = await jsonPost('/api/auth/register', { name: 'Bob', email: 'Bob@Example.com', password: 'secret123' });
     const regBody = await reg.json();
     const regSetCookie = reg.headers.get('set-cookie') || '';
     const regCookie = regSetCookie.split(';')[0];
     assert(
-      reg.status === 201 && regBody.ok === true && regBody.user?.name === 'bob' && /^mx_auth=[0-9a-f]{64}$/.test(regCookie) &&
-        /HttpOnly/i.test(regSetCookie) && /SameSite=Lax/i.test(regSetCookie) && apiAccounts.has('bob') &&
-        apiAccounts.get('bob').hash !== 'secret123',
-      'POST /api/auth/register : 201 + cookie de session (mot de passe haché, entrée directe)',
+      reg.status === 201 && regBody.ok === true && regBody.user?.name === 'bob' && regBody.user?.email === 'bob@example.com' &&
+        regBody.user?.emailVerified === false && regBody.mail?.welcome === true && regBody.mail?.verify === true &&
+        /^mx_auth=[0-9a-f]{64}$/.test(regCookie) && /HttpOnly/i.test(regSetCookie) && /SameSite=Lax/i.test(regSetCookie) && apiAccounts.has('bob') &&
+        apiAccounts.get('bob').hash !== 'secret123' && regBody.user.hash === undefined && regBody.user.salt === undefined,
+      'POST /api/auth/register : 201 + cookie de session (compte avec e-mail, mot de passe haché, entrée directe)',
+    );
+    const welcomeMail = apiMail[0] || {};
+    const verifyMail = apiMail[1] || {};
+    const verifyToken = mailLinkToken(verifyMail.text, 'verify');
+    const rawApiAccounts = fs.readFileSync(apiAccountsFile, 'utf8');
+    assert(
+      apiMail.length === 2 && welcomeMail.to === 'bob@example.com' && welcomeMail.subject === '🎉 Bienvenue sur Mob-X-Ultra !' &&
+        welcomeMail.text.startsWith('Félicitations ! 🥳') && welcomeMail.text.includes("L'équipe Mob-X-Ultra."),
+      'POST /api/auth/register : e-mail de bienvenue automatique envoyé (objet et texte demandés)',
+    );
+    assert(
+      verifyMail.to === 'bob@example.com' && /Vérifie ton adresse e-mail/.test(verifyMail.subject) && Boolean(verifyToken) &&
+        verifyMail.text.includes(`https://mob-x-ultra.vercel.app/?verify=${verifyToken}`) && !rawApiAccounts.includes(verifyToken) &&
+        !rawApiAccounts.includes('secret123'),
+      'POST /api/auth/register : e-mail de vérification envoyé (lien avec jeton haché en base, jamais en clair)',
     );
     const regMe = await (await fetch(`${apiBase}/api/auth/me`, { headers: { cookie: regCookie } })).json();
     const regStatus = await fetch(`${apiBase}/api/status`, { headers: { cookie: regCookie } });
     assert(
-      regMe.user?.name === 'bob' && regStatus.status === 200 && apiAccounts.isLoggedInRecently('bob'),
-      'POST /api/auth/register : compte connecté (session active, /api/status 200, jumelage Telegram débloqué)',
+      regMe.user?.name === 'bob' && regMe.user?.email === 'bob@example.com' && regMe.user?.emailVerified === false &&
+        regStatus.status === 200 && apiAccounts.isLoggedInRecently('bob'),
+      'POST /api/auth/register : compte connecté (session active, /api/status 200, e-mail non vérifié signalé)',
     );
     const regLogin = await jsonPost('/api/auth/login', { name: 'bob', password: 'secret123' });
-    assert(regLogin.status === 200, 'POST /api/auth/register : on peut ensuite se reconnecter avec ce nom et ce mot de passe');
-    const regDup = await jsonPost('/api/auth/register', { name: 'bob', password: 'autre1234' });
+    const regLoginMail = await jsonPost('/api/auth/login', { name: 'bob@example.com', password: 'secret123' });
+    const regLoginMailBody = await regLoginMail.json();
+    assert(
+      regLogin.status === 200 && regLoginMail.status === 200 && regLoginMailBody.user?.name === 'bob',
+      'POST /api/auth/login : connexion avec le nom OU l’adresse e-mail',
+    );
+    const regDup = await jsonPost('/api/auth/register', { name: 'bob', email: 'autre@example.com', password: 'autre1234' });
     const regDupBody = await regDup.json();
     assert(
       regDup.status === 409 && regDupBody.ok === false && regDupBody.code === 'taken' && regDupBody.error === 'Ce nom est déjà pris.',
       'POST /api/auth/register nom déjà pris : 409 « Ce nom est déjà pris. » (compte inchangé)',
     );
-    const regBad = await jsonPost('/api/auth/register', { name: 'x', password: 'secret123' });
+    const regDupMail = await jsonPost('/api/auth/register', { name: 'bob2', email: 'bob@example.com', password: 'autre1234' });
+    const regDupMailBody = await regDupMail.json();
+    assert(
+      regDupMail.status === 409 && regDupMailBody.code === 'emailTaken' && regDupMailBody.error === 'Cette adresse e-mail est déjà utilisée.' && !apiAccounts.has('bob2'),
+      'POST /api/auth/register e-mail déjà utilisé : 409 code emailTaken (aucun compte créé)',
+    );
+    const regBad = await jsonPost('/api/auth/register', { name: 'x', email: 'x@example.com', password: 'secret123' });
     const regBadBody = await regBad.json();
-    const regShort = await jsonPost('/api/auth/register', { name: 'charlie', password: '123' });
+    const regShort = await jsonPost('/api/auth/register', { name: 'charlie', email: 'charlie@example.com', password: '123' });
     const regShortBody = await regShort.json();
     assert(
       regBad.status === 400 && regBadBody.ok === false && /^Nom invalide/.test(regBadBody.error) &&
@@ -2517,6 +2720,107 @@ async function main() {
         !apiAccounts.has('charlie'),
       'POST /api/auth/register : nom invalide ou mot de passe trop court → 400, message lisible',
     );
+
+    // ── Vérification de l'adresse e-mail ─────────────────────────────────────
+    const verifyBad = await jsonPost('/api/auth/verify', { token: 'mauvais' });
+    const verifyBadBody = await verifyBad.json();
+    assert(verifyBad.status === 400 && verifyBadBody.code === 'invalid' && /Lien de vérification invalide/.test(verifyBadBody.error), 'POST /api/auth/verify jeton invalide : 400, message lisible');
+    const verifyOk = await jsonPost('/api/auth/verify', { token: verifyToken });
+    const verifyOkBody = await verifyOk.json();
+    assert(verifyOk.status === 200 && verifyOkBody.ok === true && verifyOkBody.user?.emailVerified === true && verifyOkBody.user?.name === 'bob', 'POST /api/auth/verify : l’adresse e-mail est confirmée');
+    const me2 = await (await fetch(`${apiBase}/api/auth/me`, { headers: { cookie: regCookie } })).json();
+    assert(me2.user?.emailVerified === true, 'GET /api/auth/me : emailVerified passe à true après vérification');
+    const verifyAgain = await jsonPost('/api/auth/verify', { token: verifyToken });
+    const resendDone = await jsonPost('/api/auth/resend-verification', {}, regCookie);
+    const resendDoneBody = await resendDone.json();
+    assert(
+      verifyAgain.status === 400 && resendDone.status === 400 && resendDoneBody.code === 'verified',
+      'POST /api/auth/verify : jeton à usage unique ; resend-verification refuse une adresse déjà vérifiée',
+    );
+
+    // ── Renvoi de l'e-mail de vérification (compte non vérifié) ──────────────
+    apiMail.length = 0;
+    const reg2 = await jsonPost('/api/auth/register', { name: 'charlie', email: 'charlie@example.com', password: 'secret123' });
+    const reg2Body = await reg2.json();
+    const reg2Cookie = (reg2.headers.get('set-cookie') || '').split(';')[0];
+    const charlieVerifyToken = mailLinkToken(apiMail[1]?.text, 'verify');
+    apiMail.length = 0;
+    const resend1 = await jsonPost('/api/auth/resend-verification', {}, reg2Cookie);
+    const resend1Body = await resend1.json();
+    const resendToken2 = mailLinkToken(apiMail[0]?.text, 'verify');
+    assert(
+      reg2.status === 201 && reg2Body.mail?.verify === true && resend1.status === 200 && resend1Body.ok === true && resend1Body.sent === true &&
+        apiMail.length === 1 && apiMail[0].to === 'charlie@example.com' && Boolean(resendToken2) && resendToken2 !== charlieVerifyToken &&
+        (await jsonPost('/api/auth/verify', { token: charlieVerifyToken })).status === 400 &&
+        (await jsonPost('/api/auth/verify', { token: resendToken2 })).status === 200,
+      'POST /api/auth/resend-verification : nouvel e-mail de vérification (ancien lien invalidé, nouveau valide)',
+    );
+    const aliceResend = await jsonPost('/api/auth/resend-verification', {}, (await jsonPost('/api/auth/login', { name: 'alice', password: 'secret123' })).headers.get('set-cookie').split(';')[0]);
+    assert(aliceResend.status === 400 && (await aliceResend.json()).code === 'noEmail', 'POST /api/auth/resend-verification : compte sans e-mail (existant) → 400 code noEmail, sans casser le compte');
+
+    // ── Mot de passe oublié + nouveau mot de passe ───────────────────────────
+    apiMail.length = 0;
+    const forgotUnknown = await jsonPost('/api/auth/forgot', { email: 'personne@example.com' });
+    const forgotUnknownBody = await forgotUnknown.json();
+    const forgotInvalid = await jsonPost('/api/auth/forgot', { email: 'pas-un-email' });
+    assert(
+      forgotUnknown.status === 200 && forgotUnknownBody.ok === true && apiMail.length === 0 && forgotInvalid.status === 400,
+      'POST /api/auth/forgot : réponse identique (200) pour une adresse inconnue, aucun e-mail ; adresse invalide → 400',
+    );
+    const forgot = await jsonPost('/api/auth/forgot', { email: 'BOB@example.com' });
+    const forgotBody = await forgot.json();
+    const resetMail = apiMail[0] || {};
+    const resetToken = mailLinkToken(resetMail.text, 'reset');
+    assert(
+      forgot.status === 200 && forgotBody.ok === true && apiMail.length === 1 && resetMail.to === 'bob@example.com' &&
+        /Réinitialiser ton mot de passe/.test(resetMail.subject) && Boolean(resetToken) &&
+        resetMail.text.includes(`https://mob-x-ultra.vercel.app/?reset=${resetToken}`) && !fs.readFileSync(apiAccountsFile, 'utf8').includes(resetToken),
+      'POST /api/auth/forgot : lien de réinitialisation envoyé par e-mail (jeton haché en base, 1 h)',
+    );
+    const resetShort = await jsonPost('/api/auth/reset', { token: resetToken, password: '123' });
+    const resetBad = await jsonPost('/api/auth/reset', { token: 'mauvais', password: 'nouveau123' });
+    const resetShortBody = await resetShort.json();
+    assert(
+      resetShort.status === 400 && /^Mot de passe trop court/.test(resetShortBody.error) && resetBad.status === 400 &&
+        (await jsonPost('/api/auth/login', { name: 'bob', password: 'secret123' })).status === 200,
+      'POST /api/auth/reset : mot de passe court ou jeton invalide refusés (ancien mot de passe intact)',
+    );
+    const resetOk = await jsonPost('/api/auth/reset', { token: resetToken, password: 'nouveau123' });
+    const resetOkBody = await resetOk.json();
+    const resetClear = resetOk.headers.get('set-cookie') || '';
+    assert(
+      resetOk.status === 200 && resetOkBody.ok === true && resetOkBody.user?.name === 'bob' && /mx_auth=;/.test(resetClear) && /Max-Age=0/.test(resetClear),
+      'POST /api/auth/reset : nouveau mot de passe accepté, cookie de session effacé',
+    );
+    const oldSession = await fetch(`${apiBase}/api/status`, { headers: { cookie: regCookie } });
+    const loginOld = await jsonPost('/api/auth/login', { name: 'bob', password: 'secret123' });
+    const loginNew = await jsonPost('/api/auth/login', { name: 'bob@example.com', password: 'nouveau123' });
+    const resetReuse = await jsonPost('/api/auth/reset', { token: resetToken, password: 'encore123' });
+    assert(
+      oldSession.status === 401 && loginOld.status === 401 && loginNew.status === 200 && resetReuse.status === 400,
+      'POST /api/auth/reset : anciennes sessions déconnectées, ancien mot de passe refusé, connexion par e-mail avec le nouveau, jeton à usage unique',
+    );
+
+    // ── Espace utilisateur séparé : une tentative n'appartient qu'à son compte ─
+    const bobLogin = await jsonPost('/api/auth/login', { name: 'bob', password: 'nouveau123' });
+    const bobCookie = (bobLogin.headers.get('set-cookie') || '').split(';')[0];
+    const bobPair = await jsonPost('/api/pair', { number: '242060000099' }, bobCookie);
+    const bobPairBody = await bobPair.json();
+    const bobAttempt = await (await fetch(`${apiBase}/api/status?attempt=pair999`, { headers: { cookie: bobCookie } })).json();
+    const aliceCookie = ((await jsonPost('/api/auth/login', { name: 'alice', password: 'secret123' })).headers.get('set-cookie') || '').split(';')[0];
+    const aliceAttempt = await (await fetch(`${apiBase}/api/status?attempt=pair999`, { headers: { cookie: aliceCookie } })).json();
+    const charlieAttempt = await (await fetch(`${apiBase}/api/status?attempt=pair999`, { headers: { cookie: reg2Cookie } })).json();
+    const bobAliceAttempt = await (await fetch(`${apiBase}/api/status?attempt=abc123`, { headers: { cookie: bobCookie } })).json();
+    assert(
+      bobPair.status === 202 && bobPairBody.ok === true && bobPairBody.attempt?.id === 'pair999' &&
+        apiPairingCalls.some((c) => c.number === '242060000099' && c.owner === 'bob') &&
+        bobAttempt.status?.attempt?.id === 'pair999' && aliceAttempt.status?.attempt === null && charlieAttempt.status?.attempt === null &&
+        bobAliceAttempt.status?.attempt === null && !JSON.stringify(bobAttempt).includes('"owner"') && !JSON.stringify(bobAttempt).includes('24206'),
+      'POST /api/pair + GET /api/status : chaque tentative n’est visible que par le compte qui l’a demandée (aucun numéro, aucun propriétaire exposé)',
+    );
+    const bobToAlice = await jsonPost('/api/pair', { number: 'abc' }, bobCookie);
+    assert(bobToAlice.status === 400 && !/24206/.test(await bobToAlice.text()), 'POST /api/pair : erreur sans numéro ni détail interne');
+
     const regAgain = await jsonPost('/api/auth/login', { name: 'alice', password: 'secret123' });
     assert(regAgain.status === 200, 'POST /api/auth/register : les comptes existants restent intacts');
 
@@ -2525,6 +2829,9 @@ async function main() {
     const limited = await jsonPost('/api/auth/login', { name: 'alice', password: 'secret123' });
     const limitedBody = await limited.json();
     assert(limited.status === 429 && limitedBody.ok === false && typeof limitedBody.error === 'string' && /tentatives/i.test(limitedBody.error), 'POST /api/auth/login : 429 après 10 échecs (message lisible)');
+    for (let i = 0; i < 4; i += 1) await jsonPost('/api/auth/forgot', { email: 'bob@example.com' });
+    const forgotLimited = await jsonPost('/api/auth/forgot', { email: 'bob@example.com' });
+    assert(forgotLimited.status === 429, 'POST /api/auth/forgot : 429 après 5 demandes par IP (anti-abus)');
   } finally {
     await new Promise((resolve) => api.close(resolve));
     fs.rmSync(apiAccountsFile, { force: true });

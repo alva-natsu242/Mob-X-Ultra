@@ -54,6 +54,27 @@
   const registerError = $('register-error');
   const registerSubmit = $('register-submit');
   const registerSubmitLabel = $('register-submit-label');
+  const registerEmail = $('register-email');
+  const loginPane = $('login-pane');
+  const gateForgot = $('gate-forgot');
+  const gateReset = $('gate-reset');
+  const forgotLink = $('gate-forgot-link');
+  const forgotForm = $('forgot-form');
+  const forgotEmail = $('forgot-email');
+  const forgotError = $('forgot-error');
+  const forgotOk = $('forgot-ok');
+  const forgotSubmit = $('forgot-submit');
+  const forgotSubmitLabel = $('forgot-submit-label');
+  const forgotBack = $('forgot-back');
+  const resetForm = $('reset-form');
+  const resetPassword = $('reset-password');
+  const resetConfirm = $('reset-confirm');
+  const resetError = $('reset-error');
+  const resetSubmit = $('reset-submit');
+  const resetSubmitLabel = $('reset-submit-label');
+  const resetBack = $('reset-back');
+  const verifyBar = $('verify-bar');
+  const verifyResend = $('verify-resend');
   const whoName = $('who-name');
   const who = $('who');
   const menuToggle = $('menu-toggle');
@@ -78,28 +99,56 @@
       'nav.logout': 'Déconnexion',
       'gate.kicker': 'Accès réservé',
       'gate.title': 'Connexion',
-      'gate.lede': 'Entre le nom et le mot de passe de ton compte. Aucun e-mail, aucun compte Google.',
-      'gate.name': 'Nom du compte',
-      'gate.namePh': 'ton nom',
+      'gate.lede': 'Entre le nom de ton compte (ou ton adresse e-mail) et ton mot de passe.',
+      'gate.name': 'Nom du compte ou e-mail',
+      'gate.name2': 'Nom du compte',
+      'gate.namePh': 'ton nom ou nom@exemple.com',
+      'gate.email': 'Adresse e-mail',
+      'gate.emailPh': 'nom@exemple.com',
+      'gate.forgot': 'Mot de passe oublié ?',
       'gate.password': 'Mot de passe',
       'gate.submit': 'Entrer',
       'gate.submitting': 'Connexion…',
-      'gate.fine': "Pas encore de compte ? Appuie sur « Créer un compte » : aucun e-mail n'est demandé.",
+      'gate.fine': "Pas encore de compte ? Appuie sur « Créer un compte » : un e-mail et un mot de passe suffisent.",
       'gate.create': 'Créer un compte',
       'reg.kicker': 'Nouveau compte',
       'reg.title': 'Créer un compte',
-      'reg.lede': "Choisis un nom et un mot de passe (6 caractères minimum). Ton compte est créé tout de suite, sans e-mail, et tu entres directement dans l'application.",
+      'reg.lede': "Choisis un nom, une adresse e-mail et un mot de passe (6 caractères minimum). Un e-mail de bienvenue et un lien de vérification te sont envoyés.",
       'reg.confirm': 'Confirmer le mot de passe',
       'reg.submit': 'Créer mon compte et entrer',
       'reg.submitting': 'Création du compte…',
       'reg.back': "J'ai déjà un compte — Se connecter",
-      'reg.fine': "Aucun e-mail n'est demandé : juste un nom et un mot de passe.",
+      'reg.fine': 'Ton mot de passe est enregistré chiffré (haché), jamais en clair.',
       'reg.mismatch': 'Les deux mots de passe ne sont pas identiques.',
       'reg.badName': 'Nom invalide : 3 à 24 caractères (lettres, chiffres, _ . -).',
       'reg.shortPass': 'Mot de passe trop court : 6 caractères minimum.',
       'reg.taken': "Ce nom est déjà pris. Choisis-en un autre ou connecte-toi.",
       'reg.failed': "Création du compte impossible pour le moment.",
+      'reg.badEmail': 'Entre une adresse e-mail valide (ex. nom@exemple.com).',
+      'reg.emailTaken': 'Cette adresse e-mail est déjà utilisée. Connecte-toi ou utilise « Mot de passe oublié ».',
       'reg.welcome': 'Compte créé ! Bienvenue {name}',
+      'forgot.kicker': 'Mot de passe oublié',
+      'forgot.title': 'Recevoir un lien',
+      'forgot.lede': "Entre l'adresse e-mail de ton compte : tu recevras un lien pour choisir un nouveau mot de passe (valable 1 heure).",
+      'forgot.submit': 'Envoyer le lien',
+      'forgot.submitting': 'Envoi…',
+      'forgot.sent': "Si un compte correspond à cette adresse, un e-mail avec le lien vient d'être envoyé. Pense à vérifier les spams.",
+      'forgot.badEmail': 'Entre une adresse e-mail valide (ex. nom@exemple.com).',
+      'forgot.back': 'Retour à la connexion',
+      'reset.kicker': 'Nouveau mot de passe',
+      'reset.title': 'Choisir un mot de passe',
+      'reset.lede': 'Entre un nouveau mot de passe (6 caractères minimum) pour ton compte. Tes autres appareils seront déconnectés.',
+      'reset.password': 'Nouveau mot de passe',
+      'reset.submit': 'Changer le mot de passe',
+      'reset.submitting': 'Enregistrement…',
+      'reset.done': 'Mot de passe changé ! Connecte-toi avec le nouveau.',
+      'reset.badLink': 'Lien invalide ou expiré. Demande un nouveau lien avec « Mot de passe oublié ».',
+      'verify.ok': 'Adresse e-mail vérifiée ✓',
+      'verify.bad': 'Lien de vérification invalide ou expiré.',
+      'verify.pending': "Ton adresse e-mail n'est pas encore vérifiée. Ouvre le lien reçu par e-mail.",
+      'verify.resend': "Renvoyer l'e-mail",
+      'verify.resent': 'E-mail de vérification renvoyé.',
+      'verify.sendFail': "Envoi impossible pour le moment (service e-mail non configuré ou indisponible).",
       'login.shortName': 'Entre ton nom de compte (3 caractères minimum).',
       'login.shortPass': 'Entre ton mot de passe (6 caractères minimum).',
       'login.bad': 'Nom ou mot de passe incorrect.',
@@ -177,28 +226,56 @@
       'nav.logout': 'Log out',
       'gate.kicker': 'Restricted access',
       'gate.title': 'Login',
-      'gate.lede': 'Enter your account name and password. No email, no Google account.',
-      'gate.name': 'Account name',
-      'gate.namePh': 'your name',
+      'gate.lede': 'Enter your account name (or email address) and password.',
+      'gate.name': 'Account name or email',
+      'gate.name2': 'Account name',
+      'gate.namePh': 'your name or name@example.com',
+      'gate.email': 'Email address',
+      'gate.emailPh': 'name@example.com',
+      'gate.forgot': 'Forgot password?',
       'gate.password': 'Password',
       'gate.submit': 'Log in',
       'gate.submitting': 'Logging in…',
-      'gate.fine': 'No account yet? Tap “Create account”: no email is needed.',
+      'gate.fine': 'No account yet? Tap “Create account”: an email and a password are all it takes.',
       'gate.create': 'Create account',
       'reg.kicker': 'New account',
       'reg.title': 'Create account',
-      'reg.lede': 'Pick a name and a password (at least 6 characters). Your account is created right away, no email, and you go straight into the app.',
+      'reg.lede': 'Pick a name, an email address and a password (at least 6 characters). A welcome email and a verification link are sent to you.',
       'reg.confirm': 'Confirm password',
       'reg.submit': 'Create my account and enter',
       'reg.submitting': 'Creating account…',
       'reg.back': 'I already have an account — Log in',
-      'reg.fine': 'No email needed: just a name and a password.',
+      'reg.fine': 'Your password is stored hashed, never in plain text.',
       'reg.mismatch': 'The two passwords do not match.',
       'reg.badName': 'Invalid name: 3 to 24 characters (letters, digits, _ . -).',
       'reg.shortPass': 'Password too short: 6 characters minimum.',
       'reg.taken': 'This name is already taken. Pick another one or log in.',
       'reg.failed': 'Account creation is not possible right now.',
+      'reg.badEmail': 'Enter a valid email address (e.g. name@example.com).',
+      'reg.emailTaken': 'This email address is already in use. Log in or use “Forgot password”.',
       'reg.welcome': 'Account created! Welcome {name}',
+      'forgot.kicker': 'Forgot password',
+      'forgot.title': 'Get a link',
+      'forgot.lede': "Enter your account's email address: you will receive a link to choose a new password (valid for 1 hour).",
+      'forgot.submit': 'Send the link',
+      'forgot.submitting': 'Sending…',
+      'forgot.sent': 'If an account matches this address, an email with the link has just been sent. Check your spam folder.',
+      'forgot.badEmail': 'Enter a valid email address (e.g. name@example.com).',
+      'forgot.back': 'Back to login',
+      'reset.kicker': 'New password',
+      'reset.title': 'Choose a password',
+      'reset.lede': 'Enter a new password (at least 6 characters) for your account. Your other devices will be logged out.',
+      'reset.password': 'New password',
+      'reset.submit': 'Change password',
+      'reset.submitting': 'Saving…',
+      'reset.done': 'Password changed! Log in with the new one.',
+      'reset.badLink': 'Invalid or expired link. Request a new link with “Forgot password”.',
+      'verify.ok': 'Email address verified ✓',
+      'verify.bad': 'Invalid or expired verification link.',
+      'verify.pending': 'Your email address is not verified yet. Open the link received by email.',
+      'verify.resend': 'Resend email',
+      'verify.resent': 'Verification email sent.',
+      'verify.sendFail': 'Sending is not possible right now (email service not configured or unavailable).',
       'login.shortName': 'Enter your account name (at least 3 characters).',
       'login.shortPass': 'Enter your password (at least 6 characters).',
       'login.bad': 'Incorrect name or password.',
@@ -292,6 +369,10 @@
     [/^Ce nom est déjà pris/i, 'reg.taken'],
     [/^Nom invalide/i, 'reg.badName'],
     [/^Mot de passe trop court/i, 'reg.shortPass'],
+    [/^Adresse e-mail invalide/i, 'reg.badEmail'],
+    [/^Cette adresse e-mail est déjà utilisée/i, 'reg.emailTaken'],
+    [/^Lien de vérification invalide/i, 'verify.bad'],
+    [/^Lien de réinitialisation invalide/i, 'reset.badLink'],
   ];
 
   function serverError(text) {
@@ -326,6 +407,8 @@
     if (!busy && pairSubmitLabel) pairSubmitLabel.textContent = t('form.submit');
     if (!loginBusy && loginSubmitLabel) loginSubmitLabel.textContent = t('gate.submit');
     if (!registerBusy && registerSubmitLabel) registerSubmitLabel.textContent = t('reg.submit');
+    if (!forgotBusy && forgotSubmitLabel) forgotSubmitLabel.textContent = t('forgot.submit');
+    if (!resetBusy && resetSubmitLabel) resetSubmitLabel.textContent = t('reset.submit');
     if (gate && !gate.hidden) syncGateHeight();
     if (!newCodeBtn.disabled) newCodeBtn.textContent = t('code.new');
     if (dialog && dialog.open && dialogTitle) dialogTitle.textContent = t(dialogBuy.hidden ? 'dialog.support' : 'dialog.buy');
@@ -368,6 +451,20 @@
   }
 
   const digitsOf = (value) => String(value || '').replace(/\D/g, '');
+  const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());
+
+  /* Retire un paramètre de l'adresse (ex. ?verify=… ou ?reset=…) sans recharger. */
+  function clearUrlParam(key) {
+    try {
+      const u = new URL(window.location.href);
+      if (!u.searchParams.has(key)) return;
+      u.searchParams.delete(key);
+      const query = u.searchParams.toString();
+      window.history.replaceState({}, '', u.pathname + (query ? `?${query}` : '') + u.hash);
+    } catch {
+      /* navigateur sans history API : l'adresse reste telle quelle */
+    }
+  }
 
   /* Toute erreur affichée doit être un texte lisible : le serveur ou le proxy
      peut renvoyer une chaîne, un objet { message } ou { error }. Jamais
@@ -578,6 +675,42 @@
     loginError.hidden = !text;
   }
 
+  function showForgotError(message) {
+    if (!forgotError) return;
+    const text = message ? errorText(message, '') : '';
+    forgotError.textContent = text;
+    forgotError.hidden = !text;
+  }
+
+  function showForgotOk(message) {
+    if (!forgotOk) return;
+    const text = String(message || '');
+    forgotOk.textContent = text;
+    forgotOk.hidden = !text;
+  }
+
+  function showResetError(message) {
+    if (!resetError) return;
+    const text = message ? errorText(message, '') : '';
+    resetError.textContent = text;
+    resetError.hidden = !text;
+  }
+
+  /* Face « Connexion » : trois panneaux — connexion, mot de passe oublié,
+     nouveau mot de passe (lien ?reset=). Un seul visible à la fois. */
+  function showLoginPane(which) {
+    const mode = which === 'forgot' || which === 'reset' ? which : 'login';
+    loginPaneMode = mode;
+    if (loginPane) loginPane.hidden = mode !== 'login';
+    if (gateForgot) gateForgot.hidden = mode !== 'forgot';
+    if (gateReset) gateReset.hidden = mode !== 'reset';
+    showLoginError('');
+    showForgotError('');
+    showResetError('');
+    if (mode !== 'forgot') showForgotOk('');
+    syncGateHeight();
+  }
+
   function showGate(message) {
     clearTimeout(pollTimer);
     clearInterval(cooldownTimer);
@@ -587,8 +720,10 @@
     if (app) app.hidden = true;
     if (who) who.hidden = true;
     if (menuToggle) menuToggle.hidden = true;
+    if (verifyBar) verifyBar.hidden = true;
     if (gate) gate.hidden = false;
     setGateMode('login');
+    if (loginPaneMode !== 'login') showLoginPane('login');
     currentView = null;
     showLoginError(message || '');
     if (loginPassword) loginPassword.value = '';
@@ -628,13 +763,22 @@
     syncGateHeight();
   }
 
-  function showApp(user) {
-    const name = user && user.name ? String(user.name) : '';
+  /* Bandeau « e-mail pas encore vérifié » : visible seulement pour un compte
+     qui a une adresse e-mail et ne l'a pas encore confirmée. */
+  function refreshVerifyBar() {
+    if (!verifyBar) return;
+    verifyBar.hidden = !(user && user.email && !user.emailVerified);
+  }
+
+  function showApp(nextUser) {
+    const info = nextUser || {};
+    const name = info.name ? String(info.name) : '';
     if (gate) gate.hidden = true;
     if (app) app.hidden = false;
     if (who) who.hidden = !name;
     if (whoName) whoName.textContent = name;
     if (menuToggle) menuToggle.hidden = false;
+    refreshVerifyBar();
     showLoginError('');
     currentView = null;
     poll();
@@ -696,13 +840,18 @@
   }
 
   let gateMode = 'login';
+  let loginPaneMode = 'login';
   let registerBusy = false;
+  let forgotBusy = false;
+  let resetBusy = false;
+  let resetToken = '';
 
   if (showRegisterBtn) {
     showRegisterBtn.addEventListener('click', () => {
       if (gateMode === 'register') return;
       registerPassword.value = '';
       registerConfirm.value = '';
+      if (loginPaneMode !== 'login') showLoginPane('login');
       setGateMode('register');
       if (registerName) {
         registerName.value = String(loginName.value || '').trim() || registerName.value;
@@ -724,11 +873,17 @@
       event.preventDefault();
       if (registerBusy) return;
       const name = String(registerName.value || '').trim();
+      const email = String((registerEmail && registerEmail.value) || '').trim();
       const password = String(registerPassword.value || '');
       const confirm = String(registerConfirm.value || '');
       if (name.length < 3) {
         showRegisterError(t('login.shortName'));
         registerName.focus();
+        return;
+      }
+      if (!isEmail(email)) {
+        showRegisterError(t('reg.badEmail'));
+        if (registerEmail) registerEmail.focus();
         return;
       }
       if (password.length < 6) {
@@ -750,13 +905,16 @@
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify({ name, password }),
+          body: JSON.stringify({ name, email, password }),
         });
         const data = await readJson(res);
         if (!res.ok || !data || !data.ok) {
+          const emailTaken = res.status === 409 && data && data.code === 'emailTaken';
           showRegisterError(
             res.status === 409
-              ? t('reg.taken')
+              ? emailTaken
+                ? t('reg.emailTaken')
+                : t('reg.taken')
               : res.status === 401
                 ? t('reg.failed')
                 : data && data.error
@@ -765,7 +923,10 @@
                     ? t('err.server')
                     : t('reg.failed'),
           );
-          if (res.status === 409) {
+          if (res.status === 409 && emailTaken && registerEmail) {
+            registerEmail.focus();
+            registerEmail.select();
+          } else if (res.status === 409) {
             registerName.focus();
             registerName.select();
           }
@@ -775,6 +936,7 @@
         // (jumelage WhatsApp, chaîne, BUY FILE, menu ☰…).
         registerPassword.value = '';
         registerConfirm.value = '';
+        if (registerEmail) registerEmail.value = '';
         loginPassword.value = '';
         showApp(data.user);
         toast(t('reg.welcome', { name: (data.user && data.user.name) || name }));
@@ -784,6 +946,183 @@
         registerBusy = false;
         registerSubmit.disabled = false;
         registerSubmitLabel.textContent = t('reg.submit');
+      }
+    });
+  }
+
+  /* ── mot de passe oublié + nouveau mot de passe (liens e-mail) ────────── */
+
+  if (forgotLink) {
+    forgotLink.addEventListener('click', () => {
+      if (forgotEmail) {
+        const typed = String(loginName.value || '').trim();
+        forgotEmail.value = typed.includes('@') ? typed : '';
+      }
+      showLoginPane('forgot');
+      if (forgotEmail) forgotEmail.focus({ preventScroll: true });
+    });
+  }
+
+  if (forgotBack) {
+    forgotBack.addEventListener('click', () => {
+      showLoginPane('login');
+      if (loginName) loginName.focus({ preventScroll: true });
+    });
+  }
+
+  if (resetBack) {
+    resetBack.addEventListener('click', () => {
+      resetToken = '';
+      clearUrlParam('reset');
+      showLoginPane('login');
+      if (loginName) loginName.focus({ preventScroll: true });
+    });
+  }
+
+  if (forgotForm) {
+    forgotForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (forgotBusy) return;
+      const email = String(forgotEmail.value || '').trim();
+      if (!isEmail(email)) {
+        showForgotError(t('forgot.badEmail'));
+        forgotEmail.focus();
+        return;
+      }
+      forgotBusy = true;
+      forgotSubmit.disabled = true;
+      forgotSubmitLabel.textContent = t('forgot.submitting');
+      showForgotError('');
+      showForgotOk('');
+      try {
+        const res = await fetch('/api/auth/forgot', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+        const data = await readJson(res);
+        if (res.status === 429) {
+          showForgotError(t('err.tooMany'));
+          return;
+        }
+        if (res.status === 400 && data && data.code === 'emailInvalid') {
+          showForgotError(t('forgot.badEmail'));
+          forgotEmail.focus();
+          return;
+        }
+        if (!res.ok || !data || !data.ok) {
+          showForgotError(
+            data && data.error
+              ? serverError(data.error)
+              : res.status >= 500 || res.status === 404
+                ? t('err.server')
+                : t('err.generic'),
+          );
+          return;
+        }
+        // Même réponse que le compte existe ou non.
+        showForgotOk(t('forgot.sent'));
+      } catch {
+        showForgotError(t('login.offline'));
+      } finally {
+        forgotBusy = false;
+        forgotSubmit.disabled = false;
+        forgotSubmitLabel.textContent = t('forgot.submit');
+      }
+    });
+  }
+
+  if (resetForm) {
+    resetForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (resetBusy) return;
+      const password = String(resetPassword.value || '');
+      const confirm = String(resetConfirm.value || '');
+      if (password.length < 6) {
+        showResetError(t('login.shortPass'));
+        resetPassword.focus();
+        return;
+      }
+      if (password !== confirm) {
+        showResetError(t('reg.mismatch'));
+        resetConfirm.focus();
+        resetConfirm.select();
+        return;
+      }
+      if (!resetToken) {
+        showResetError(t('reset.badLink'));
+        return;
+      }
+      resetBusy = true;
+      resetSubmit.disabled = true;
+      resetSubmitLabel.textContent = t('reset.submitting');
+      showResetError('');
+      try {
+        const res = await fetch('/api/auth/reset', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ token: resetToken, password }),
+        });
+        const data = await readJson(res);
+        if (!res.ok || !data || !data.ok) {
+          const badLink = res.status === 400 && data && data.code === 'invalid';
+          showResetError(
+            badLink
+              ? t('reset.badLink')
+              : data && data.error
+                ? serverError(data.error)
+                : res.status >= 500 || res.status === 404
+                  ? t('err.server')
+                  : t('err.generic'),
+          );
+          return;
+        }
+        resetPassword.value = '';
+        resetConfirm.value = '';
+        resetToken = '';
+        clearUrlParam('reset');
+        user = null;
+        showGate();
+        if (data.user && data.user.name && loginName && !loginName.value) loginName.value = data.user.name;
+        toast(t('reset.done'));
+      } catch {
+        showResetError(t('login.offline'));
+      } finally {
+        resetBusy = false;
+        resetSubmit.disabled = false;
+        resetSubmitLabel.textContent = t('reset.submit');
+      }
+    });
+  }
+
+  if (verifyResend) {
+    verifyResend.addEventListener('click', async () => {
+      verifyResend.disabled = true;
+      try {
+        const res = await fetch('/api/auth/resend-verification', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: '{}',
+        });
+        const data = await readJson(res);
+        if (res.status === 401) {
+          user = null;
+          showGate(t('login.required'));
+          return;
+        }
+        if (res.ok && data && data.ok) {
+          toast(data.sent ? t('verify.resent') : t('verify.sendFail'));
+        } else if (data && data.code === 'verified') {
+          if (user) user.emailVerified = true;
+          refreshVerifyBar();
+          toast(t('verify.ok'));
+        } else {
+          toast(data && data.error ? serverError(data.error) : t('verify.sendFail'));
+        }
+      } catch {
+        toast(t('err.network'));
+      } finally {
+        verifyResend.disabled = false;
       }
     });
   }
@@ -803,6 +1142,7 @@
       storageSet(sessionStorage, 'mx-linked', '');
       savedError = '';
       user = null;
+      if (verifyBar) verifyBar.hidden = true;
       showGate();
     });
   }
@@ -833,6 +1173,7 @@
           if (data.user && data.user.name) {
             user = data.user;
             if (whoName) whoName.textContent = String(data.user.name);
+            refreshVerifyBar();
           }
           render(data.status);
         }
@@ -1016,6 +1357,9 @@
       showFormError('');
       showLoginError('');
       showRegisterError('');
+      showForgotError('');
+      showForgotOk('');
+      showResetError('');
       applyLang(next);
     });
   }
@@ -1024,12 +1368,49 @@
 
   async function start() {
     numberInput.value = localNumber;
+    let verifyParam = '';
+    let resetParam = '';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      verifyParam = String(params.get('verify') || '');
+      resetParam = String(params.get('reset') || '');
+    } catch {
+      /* adresse illisible : démarrage normal */
+    }
+
+    // Lien « vérifier mon adresse e-mail » reçu par e-mail.
+    let verifyMessage = '';
+    let verifyOk = false;
+    if (verifyParam && !resetParam) {
+      clearUrlParam('verify');
+      try {
+        const res = await fetch('/api/auth/verify', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ token: verifyParam }),
+        });
+        const data = await readJson(res);
+        verifyOk = Boolean(res.ok && data && data.ok);
+        verifyMessage = verifyOk ? t('verify.ok') : t('verify.bad');
+      } catch {
+        verifyMessage = t('err.network');
+      }
+    }
+
+    if (resetParam) resetToken = resetParam;
+
     try {
       const res = await fetch('/api/auth/me', { headers: { accept: 'application/json' }, cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       authChecked = true;
-      if (res.ok && data && data.ok && data.user) {
+      if (res.ok && data && data.ok && data.user && !resetParam) {
         user = data.user;
+        if (verifyParam) {
+          if (verifyOk) user.emailVerified = true;
+          showApp(user);
+          if (verifyMessage) toast(verifyMessage);
+          return;
+        }
         showApp(user);
         return;
       }
@@ -1037,6 +1418,13 @@
       authChecked = true;
     }
     showGate();
+    if (resetParam) {
+      // Lien « choisir un nouveau mot de passe » : panneau dédié de la carte.
+      showLoginPane('reset');
+      if (resetPassword) resetPassword.focus({ preventScroll: true });
+      return;
+    }
+    if (verifyMessage) toast(verifyMessage);
   }
 
   document.addEventListener('visibilitychange', () => {
