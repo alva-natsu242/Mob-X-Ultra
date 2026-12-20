@@ -912,18 +912,18 @@ async function main() {
       '.menu2 : carrousel interactif (1 message à faire glisser) — 5 cartes, photo du bot en en-tête, texte de chaque page',
     );
     assert(
-      cards.every((c) => !c.nativeFlowMessage && !c.footer && Object.keys(c).sort().join(',') === 'body,header') &&
+      cards.every((c) => c.nativeFlowMessage && (c.nativeFlowMessage.buttons || []).length === 0) &&
+        cards.every((c) => !c.footer && Object.keys(c).sort().join(',') === 'body,header,nativeFlowMessage') &&
         cards.every((c) => (c.body?.text || '').length > 700) &&
         !cardsText.join('\n').includes('menu2:') &&
         !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
-      '.menu2 : aucune carte ne porte de nativeFlowMessage (même vide) ni de bouton : c’est lui qui réservait le grand vide sous le texte ; aucune URL visible',
+      '.menu2 : chaque carte garde nativeFlowMessage (sans lui WhatsApp ignore le carrousel) mais sans aucun bouton ; ni footer ni URL visible',
     );
     assert(
-      cards.every((c) => c.header && Object.keys(c).sort().join(',') === 'body,header') &&
-        !String(cards[0].footer?.text || '').trim() &&
+      !String(cards[0].footer?.text || '').trim() &&
         !cardsText.join('\n').includes('Mob-X-Ultra · ') &&
         (relayed[0].message?.interactiveMessage ? !JSON.stringify(relayed[0].message.interactiveMessage).includes('Mob-X-Ultra · ') : true),
-      '.menu2 : chaque carte ne contient que l’en-tête photo et le texte (pas de bouton, pas de signature « Mob-X-Ultra · 1/5 »)',
+      '.menu2 : aucune signature « Mob-X-Ultra · 1/5 » sur les cartes ni dans le carrousel',
     );
 
     // 5 pages regroupées couvrant toutes les rubriques, dans l'ordre.

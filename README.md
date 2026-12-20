@@ -17,8 +17,8 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 - **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende ; `.menu2`
   (alias `book`, `livre`) envoie le même menu en **carrousel** de 5 pages (photo du bot +
   texte de la page) que l'on fait glisser de gauche à droite avec le doigt. Chaque carte ne
-  contient que l'en-tête photo et le texte : ni bouton, ni signature, ni champ
-  `nativeFlowMessage` (même vide) — c'est ce champ qui réservait le grand vide sous le texte.
+  contient ni bouton ni signature ; le champ `nativeFlowMessage` vide doit rester présent
+  (sans lui WhatsApp ignore le carrousel).
 - **`.tagall`** : photo du bot + légende encadrée (`╭──✿` / `│ ✦ TAG ALL ✦` / `╰──✿`, puis
   `❖ message`, `❖ 1. @numéro`, … et `🍃`), tous les membres mentionnés — accessible à tous.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
@@ -69,7 +69,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 | Commande | Rôle |
 | --- | --- |
 | `.menu` | Affiche le menu principal (photo + légende + boutons `🌐 CONNECT` et `👨‍💻 DEV`). Alias : `start`, `aide` |
-| `.menu2` | Menu en carrousel : 5 pages à faire glisser manuellement de gauche à droite (photo du bot + commandes encadrées), sans bouton, sans signature ni champ bouton vide sur les cartes. Alias : `book`, `livre` |
+| `.menu2` | Menu en carrousel : 5 pages à faire glisser manuellement de gauche à droite (photo du bot + commandes encadrées), sans bouton ni signature sur les cartes. Alias : `book`, `livre` |
 
 ### 🅾️ OWNER MENU — 6 commandes (propriétaire)
 
@@ -476,10 +476,10 @@ publique YouTube en repli) avant d'interroger davidcyril.
   Privacy, 2 Chat · Media · Audio, 3 Converter · Logo, 4 Group · AI, 5 Personal · Game ·
   Adver · Compliment). Chaque carte ne contient **que** l'en-tête photo `assets/menu.jpg` et
   le texte de la page (en-tête bref `> ✦ M O B - X - U L T R A ✦` + `Page : i/5`, puis un
-  cadre `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique) : ni bouton, ni signature, ni
-  champ `nativeFlowMessage` même vide — ce champ réservait le grand vide sous le texte. Envoi
-  via `relayMessage` avec le nœud `biz` interactif (`native_flow`). Si WhatsApp refuse le
-  carrousel, repli sur `.menu` (inchangé).
+  cadre `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` par rubrique) : ni bouton, ni signature.
+  Le champ `nativeFlowMessage` (boutons vides) reste présent sur chaque carte : sans lui
+  WhatsApp ignore silencieusement le carrousel. Envoi via `relayMessage` avec le nœud `biz`
+  interactif (`native_flow`). Si WhatsApp refuse le carrousel, repli sur `.menu` (inchangé).
 - **`.menu`** : un seul message, photo + menu complet + boutons `🌐 CONNECT` et `👨‍💻 DEV`
   (`DEV_WHATSAPP_URL`, défaut `https://wa.me/242053323191`).
 - **Modules visibles** : `AUDIO` (21), `CONVERTER` (29) et `LOGO` (41) sont enregistrés dans le

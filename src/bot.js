@@ -1595,19 +1595,27 @@ class MobXBot extends EventEmitter {
     return fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
   }
 
+  /* Aucun bouton sur les cartes (voir bookCarousel : le champ
+     nativeFlowMessage reste présent mais vide, sans quoi WhatsApp ignore le
+     carrousel). */
+  bookButtons() {
+    return [];
+  }
+
   /* Message brut (proto) : carrousel interactif — une carte par page, avec la
      photo du bot en en-tête de chaque carte et le texte de la page. On fait
      glisser les cartes de gauche à droite avec le doigt.
-     Aucun bouton ni signature sur les cartes ET aucun champ nativeFlowMessage
-     (même vide) : il réservait une grande zone vide sous le texte de chaque
-     carte, tout comme la signature. La carte ne contient donc que l'en-tête
-     photo et le texte. */
+     Ni bouton ni signature sur les cartes. Le champ nativeFlowMessage (même
+     avec une liste de boutons vide) DOIT rester présent : sans lui WhatsApp
+     ignore silencieusement tout le carrousel (le bot semblait ne plus
+     répondre à .menu2). */
   bookCarousel(cards, total, imageMessage = null, contextInfo = null) {
     const rawCards = cards.map((card) => ({
       header: imageMessage
         ? { title: '', hasMediaAttachment: true, imageMessage }
         : { title: card.title, hasMediaAttachment: false },
       body: { text: card.text },
+      nativeFlowMessage: { buttons: this.bookButtons() },
     }));
     const interactiveMessage = {
       header: { title: '', hasMediaAttachment: false },
