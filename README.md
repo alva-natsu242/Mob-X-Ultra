@@ -145,6 +145,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
    | `TELEGRAM_DEV_URL` | `https://t.me/Natsu_or_Dentsu` | Compte développeur (`/writedev`, bouton BUY FILE) |
    | `TELEGRAM_DEV_CHAT_ID` | `123456789` | Salon qui reçoit `/writedev` et `/xbug` si aucun admin n'est listé |
    | `TELEGRAM_CHANNEL_URL` | `https://t.me/DPLOIEMENT_DUN_BOT2` | Chaîne Telegram (bouton « CHN » en bas du menu `/start`) |
+   | `TELEGRAM_REQUIRED_CHANNELS` | `GROUP=@NATSUorDENTS,CHAINE¹=@DPLOIEMENT_DUN_BOT2,CHAÎNE²=@NatsuetDentsu` | Chaînes à rejoindre avant d'utiliser le bot (contrôle `getChatMember` ; le bot doit être admin ; vide = désactivé) |
    | `BUY_WHATSAPP_URL` | `https://wa.me/242053323191` | Contact WhatsApp du bouton « 🛒 BUY FILE » (site et bot Telegram) |
    | `SITE_ACCOUNTS` | `natsu:motdepasse,client:autre` | Comptes du site créés au démarrage s'ils n'existent pas (nom + mot de passe, sans e-mail) |
    | `PAIR_URL` | `https://mob-x-ultra.vercel.app` | Adresse du site de jumelage, utilisée par le bouton « 🌐 CONNECT » du bot WhatsApp |

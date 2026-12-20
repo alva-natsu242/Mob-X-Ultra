@@ -43,6 +43,26 @@ function parseInviteCode(raw) {
 const DEFAULT_CHANNELS = ['120363425458450099@newsletter', '120363408953987969@newsletter'];
 const DEFAULT_GROUP_INVITE = 'https://chat.whatsapp.com/EdSZ4qo8tcw0vb5N5KG6G6?s=cl&p=a&iam=2';
 
+// Chaînes Telegram dont l'abonnement est obligatoire pour utiliser le bot :
+// « LIBELLÉ=@utilisateur » séparés par des virgules. Par défaut :
+// GROUP, CHAINE¹, CHAÎNE². TELEGRAM_REQUIRED_CHANNELS="" désactive le contrôle.
+const DEFAULT_REQUIRED_CHANNELS =
+  'GROUP=@NATSUorDENTS,CHAINE¹=@DPLOIEMENT_DUN_BOT2,CHAÎNE²=@NatsuetDentsu';
+function parseRequiredChannels(raw) {
+  const value = raw === undefined || raw === null ? DEFAULT_REQUIRED_CHANNELS : raw;
+  return String(value || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item, i) => {
+      const eq = item.indexOf('=');
+      const label = (eq >= 0 ? item.slice(0, eq) : `CHN${i + 1}`).trim();
+      const username = (eq >= 0 ? item.slice(eq + 1) : item).trim().replace(/^@/, '');
+      return { label, username: `@${username}`, url: `https://t.me/${username}` };
+    })
+    .filter((c) => c.username.length > 1);
+}
+
 const config = {
   root: ROOT,
   version: pkg.version,
@@ -99,6 +119,9 @@ const config = {
   telegramDevChatId: (process.env.TELEGRAM_DEV_CHAT_ID || '').trim(),
   // Compte du développeur (commande /writedev, bouton « Developer »).
   telegramDevUrl: (process.env.TELEGRAM_DEV_URL || 'https://t.me/Natsu_or_Dentsu').trim(),
+  // Chaînes Telegram à rejoindre avant d'utiliser le bot (contrôle « join
+  // channel required » via getChatMember ; le bot doit être admin des chaînes).
+  telegramRequiredChannels: parseRequiredChannels(process.env.TELEGRAM_REQUIRED_CHANNELS),
   // Chaîne Telegram du bot (bouton « CHN » en bas du menu Telegram).
   telegramChannelUrl: (process.env.TELEGRAM_CHANNEL_URL || 'https://t.me/DPLOIEMENT_DUN_BOT2').trim(),
   // Contact WhatsApp affiché par le bouton « BUY FILE » (site + bot Telegram).

@@ -1995,11 +1995,14 @@ async function main() {
     const panelRows = JSON.parse(startMarkup || '{}').inline_keyboard || [];
     const panelButtons = panelRows.flat();
     assert(
-      panelRows.length === 3 &&
-        panelRows.every((row) => row.length === 2) &&
-        panelButtons.map((b) => b.text).join('|') === '🔗 PAIR|🛒 BUY|⚡ PING|⏱ RUN|👨‍💻 DEV|📢 CHN' &&
-        panelButtons.every((b) => b.text.replace(/[^A-Z]/g, '').length <= 4),
-      'Telegram : menu /start → 6 boutons courts (abréviations) sur 3 rangées de 2',
+      panelRows.length === 4 &&
+        panelRows[0].map((b) => b.text).join('|') === '👥 GROUP|📣 CHAINE¹|📣 CHAÎNE²' &&
+        panelRows[0].map((b) => b.url).join('|') === 'https://t.me/NATSUorDENTS|https://t.me/DPLOIEMENT_DUN_BOT2|https://t.me/NatsuetDentsu' &&
+        panelRows[1].map((b) => b.text).join('|') === '🔗 PAIR|🛒 BUY' &&
+        panelRows[2].map((b) => b.text).join('|') === '⚡ PING|⏱ RUN' &&
+        panelRows[3].map((b) => b.text).join('|') === '👨‍💻 DEV|📢 CHN' &&
+        panelButtons.every((b) => String(b.text || '').length <= 14),
+      'Telegram : menu /start → chaînes GROUP, CHAINE¹, CHAÎNE² en tête puis raccourcis PAIR/BUY, PING/RUN, DEV/CHN',
     );
     assert(
       /"text":"📢 CHN","url":"https:\/\/t\.me\/DPLOIEMENT_DUN_BOT2"/.test(startMarkup),
@@ -2007,7 +2010,7 @@ async function main() {
     );
     assert(
       /"text":"🛒 BUY","callback_data":"buy"/.test(startMarkup) &&
-        panelRows[0][0].callback_data === 'howto' &&
+        panelRows[1][0].callback_data === 'howto' &&
         startMarkup.indexOf('🛒 BUY') < startMarkup.indexOf('📢 CHN'),
       'Telegram : bouton « 🛒 BUY » à côté de PAIR, au-dessus de CHN',
     );
@@ -2074,9 +2077,15 @@ async function main() {
 
     // /help : commandes publiques pour tous, bloc admin seulement pour les admins.
     await tgBot.handleUpdate(tgMsg(10, 10, '/help'));
+    const publicHelp = lastTo(10);
+    const connectOrder = ['pair', 'delpair', 'listpair', 'deluser', 'runtime', 'getmyid', 'info', 'help'];
     assert(
-      /\/pair/.test(lastTo(10)) && /\/writedev/.test(lastTo(10)) && /\/runtime/.test(lastTo(10)) && /\/ping/.test(lastTo(10)) && !/\/broadcast/.test(lastTo(10)),
-      'Telegram : /help → commandes publiques (sans les commandes admin)',
+      /『 CONNECT MENU 』/.test(publicHelp) &&
+        connectOrder.every((c) => publicHelp.includes('» /' + c)) &&
+        connectOrder.map((c) => publicHelp.indexOf('» /' + c)).every((pos, k, arr) => pos > -1 && (k === 0 || pos > arr[k - 1])) &&
+        publicHelp.includes('» /pair 242xxx') && publicHelp.includes('» /delpair 242xxx') &&
+        !publicHelp.includes('/broadcast') && !/『 ADMIN MENU 』/.test(publicHelp),
+      'Telegram : /help → CONNECT MENU avec les commandes listées dans l’ordre (/pair, /delpair, /listpair, /deluser, /runtime, /getmyid, /info, /help), sans les commandes admin',
     );
     await tgBot.handleUpdate(tgMsg(90001, 90001, '/help'));
     assert(
@@ -2085,11 +2094,12 @@ async function main() {
     );
     const helpCard = lastTo(90001);
     assert(
-      /『 LOGIN MENU 』[\s\S]*『 PUBLIC MENU 』[\s\S]*『 ADMIN MENU 』/.test(helpCard) &&
-        ['login', 'pair', 'cancel', 'id', 'start', 'help', 'ping', 'runtime', 'writedev', 'alive', 'listpair', 'delpair', 'stopbot', 'startbot', 'xbug', 'spamnumber', 'broadcast', 'adduser', 'deluser', 'users', 'linkuser'].every((c) => new RegExp(`» /${c}\\b`).test(helpCard)) &&
+      /『 CONNECT MENU 』/.test(helpCard) && /『 ADMIN MENU 』/.test(helpCard) && helpCard.indexOf('CONNECT MENU') < helpCard.indexOf('ADMIN MENU') &&
+        ['pair', 'delpair', 'listpair', 'deluser', 'runtime', 'getmyid', 'info', 'help', 'alive', 'stopbot', 'startbot', 'xbug', 'spamnumber', 'broadcast', 'adduser', 'users', 'linkuser'].every((c) => helpCard.includes('» /' + c)) &&
+        helpCard.includes('» /pair 242xxx') && helpCard.includes('» /delpair 242xxx') &&
         /◈ Name : /.test(helpCard) && /◈ Owner : /.test(helpCard) && /◈ Version : /.test(helpCard) && /◈ Status : /.test(helpCard) && /◈ Prefix : \[ \. \]/.test(helpCard) &&
         /╭─+ ⋄ ─+╮/.test(helpCard) && /╰─+ ⋄ ─+╯/.test(helpCard) && /『 ADMIN MENU 』/.test(lastTo(10)) === false,
-      'Telegram : /help → carte style Dentsu (en-tête + LOGIN MENU + PUBLIC MENU + ADMIN MENU pour un admin, toutes les commandes listées)',
+      'Telegram : /help → carte façon capture 1 (en-tête + CONNECT MENU, puis ADMIN MENU pour un admin)',
     );
 
     // /id, /ping, /runtime.
@@ -2268,6 +2278,126 @@ async function main() {
   assert(tgStore2.botUsers.includes('77'), 'Telegram : la liste des utilisateurs /start survit au redémarrage');
   fs.rmSync(tgUsersFile, { force: true });
 
+  /* 8 ter. Telegram : contrôle d'abonnement aux chaînes (« join channel required ») */
+  section('Telegram · abonnement aux chaînes');
+  {
+    const joinState = { '@NATSUorDENTS': 'member', '@DPLOIEMENT_DUN_BOT2': 'member', '@NatsuetDentsu': 'left' };
+    const gateCalls = [];
+    const gateFetch = async (url, opts) => {
+      const method = String(url).split('/').pop();
+      let payload = {};
+      if (typeof opts.body === 'string') payload = JSON.parse(opts.body);
+      else if (opts.body && typeof opts.body.entries === 'function') {
+        for (const [key, value] of opts.body.entries()) payload[key] = value instanceof Blob ? 'blob:' + value.size : value;
+      }
+      gateCalls.push({ method, payload });
+      let result = true;
+      if (method === 'getMe') result = { id: 2, username: 'GateBot' };
+      if (method === 'getUpdates') result = [];
+      if (method === 'sendMessage' || method === 'sendPhoto') result = { message_id: gateCalls.length };
+      if (method === 'getChatMember') {
+        const st = joinState[payload.chat_id] || 'left';
+        if (st === 'absent') {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ ok: false, description: 'Bad Request: user not found' }) };
+        }
+        result = { status: st, user: { id: payload.user_id } };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, result }) };
+    };
+    const gateBot = createTelegram({
+      manager: tgManager,
+      logger,
+      token: '123:TEST',
+      apiBase: 'https://tg.test',
+      fetchImpl: gateFetch,
+      adminIds: ['90001'],
+      usersFile: '',
+    });
+    const gateTexts = (chatId) =>
+      gateCalls
+        .filter(
+          (c) =>
+            (c.method === 'sendMessage' && String(c.payload.chat_id) === String(chatId) && String(c.payload.text)) ||
+            (c.method === 'editMessageText' && String(c.payload.chat_id) === String(chatId) && String(c.payload.text)) ||
+            (c.method === 'editMessageCaption' && String(c.payload.chat_id) === String(chatId) && String(c.payload.caption)),
+        )
+        .map((c) => String(c.payload.text || c.payload.caption));
+    const gateLast = (chatId) => gateTexts(chatId).at(-1) || '';
+    const gateLastMarkup = (chatId) => {
+      const hit = gateCalls
+        .filter(
+          (c) =>
+            (c.method === 'sendMessage' || c.method === 'editMessageText' || c.method === 'editMessageCaption') &&
+            String(c.payload.chat_id) === String(chatId) &&
+            c.payload.reply_markup,
+        )
+        .at(-1);
+      const markup = hit ? hit.payload.reply_markup : null;
+      return typeof markup === 'string' ? JSON.parse(markup) : markup || { inline_keyboard: [] };
+    };
+    const gateCb = (id, data) => ({
+      callback_query: { id, data, from: tgFrom(50), message: { chat: { id: 50, type: 'private' }, message_id: 1 } },
+    });
+
+    // 1. /start sans avoir rejoint CHAÎNE² → écran « JOIN CHANNEL REQUIRED ».
+    await gateBot.handleUpdate(tgMsg(50, 50, '/start'));
+    const gateScreen = gateLast(50);
+    const gateRows = (gateLastMarkup(50).inline_keyboard || []).flat();
+    assert(
+      gateScreen.includes('JOIN CHANNEL REQUIRED') &&
+        gateScreen.includes('@NATSUorDENTS') &&
+        gateScreen.includes('@DPLOIEMENT_DUN_BOT2') &&
+        gateScreen.includes('@NatsuetDentsu') &&
+        gateCalls.some((c) => c.method === 'getChatMember' && c.payload.chat_id === '@NatsuetDentsu') &&
+        gateRows.map((b) => b.text).join('|') === '👥 GROUP|📣 CHAINE¹|📣 CHAÎNE²|✅ VERIFY' &&
+        gateRows[0].url === 'https://t.me/NATSUorDENTS' &&
+        gateRows[3].callback_data === 'checkjoin' &&
+        /❌/.test(gateScreen) && /✅/.test(gateScreen),
+      'Telegram : /start sans abonnement → écran « JOIN CHANNEL REQUIRED » + boutons GROUP, CHAINE¹, CHAÎNE² et ✅ VERIFY',
+    );
+
+    // 2. Clic sur 🔗 PAIR (callback howto) : ouvre le jumelage, PAS l'écran d'abonnement.
+    const beforePair = gateCalls.length;
+    await gateBot.handleUpdate(gateCb('g1', 'howto'));
+    const pairScreen = gateLast(50);
+    assert(
+      pairScreen.includes('LINK A WHATSAPP NUMBER') && !pairScreen.includes('JOIN CHANNEL REQUIRED') && /\/pair 24206/.test(pairScreen) &&
+        !gateCalls.slice(beforePair).some((c) => c.method === 'getChatMember'),
+      'Telegram : clic sur 🔗 PAIR → écran de jumelage, jamais l’écran « join channel required »',
+    );
+
+    // 3. ✅ VERIFY toujours refusé tant que CHAÎNE² n'est pas rejointe.
+    await gateBot.handleUpdate(gateCb('g2', 'checkjoin'));
+    assert(
+      gateLast(50).includes('JOIN CHANNEL REQUIRED') &&
+        gateCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'g2' && /Join all channels/i.test(c.payload.text || '')),
+      'Telegram : ✅ VERIFY → refusé tant qu’une chaîne n’est pas rejointe',
+    );
+
+    // 4. Chaîne rejointe (statut member pour les 3) + ✅ VERIFY → carte CONNECT MENU.
+    joinState['@NatsuetDentsu'] = 'member';
+    await gateBot.handleUpdate(gateCb('g3', 'checkjoin'));
+    const afterVerify = gateLast(50);
+    assert(
+      afterVerify.includes('CONNECT MENU') && afterVerify.includes('» /pair 242xxx') && afterVerify.includes('» /getmyid') && afterVerify.includes('» /info') && afterVerify.includes('» /help') &&
+        gateCalls.some((c) => c.method === 'answerCallbackQuery' && c.payload.callback_query_id === 'g3' && /Verified/i.test(c.payload.text || '')),
+      'Telegram : ✅ VERIFY (abonné aux 3 chaînes) → carte CONNECT MENU',
+    );
+
+    // 5. Commandes /getmyid et /info d'un abonné.
+    await gateBot.handleUpdate(tgMsg(50, 50, '/getmyid'));
+    assert(gateLast(50).includes('50') && /your telegram id/i.test(gateLast(50)), 'Telegram : /getmyid → identifiant Telegram');
+    await gateBot.handleUpdate(tgMsg(50, 50, '/info'));
+    assert(gateLast(50).includes('CONNECT MENU') && gateLast(50).includes('» /help'), 'Telegram : /info → carte CONNECT MENU (alias de /help)');
+
+    // 6. La réponse « user not found » de getChatMember est traitée comme non abonné.
+    joinState['@NATSUorDENTS'] = 'absent';
+    joinState['@DPLOIEMENT_DUN_BOT2'] = 'absent';
+    joinState['@NatsuetDentsu'] = 'absent';
+    await gateBot.handleUpdate(tgMsg(51, 51, '/start'));
+    assert(gateLast(51).includes('JOIN CHANNEL REQUIRED') && gateLast(51).includes('@NatsuetDentsu'), 'Telegram : réponse « user not found » de getChatMember → traité comme non abonné');
+  }
+
   /* 8 bis. Comptes du site (nom + mot de passe) -------------------------- */
   section('Comptes du site');
   const { Accounts, normalizeName, SESSION_TTL_MS } = require('../src/accounts');
@@ -2445,12 +2575,12 @@ async function main() {
         lockStartPhotos.length === 1 &&
           lockTexts(100).length === 0 &&
           /MOB-X-ULTRA/.test(lockCaption) &&
-          /Welcome/.test(lockCaption) &&
-          /\/pair 24206…/.test(lockCaption) &&
+          /『 CONNECT MENU 』/.test(lockCaption) &&
+          lockCaption.includes('» /pair 242xxx') && lockCaption.includes('» /getmyid') && lockCaption.includes('» /info') && lockCaption.includes('» /help') &&
           !/Login first/.test(lockCaption) &&
           !lockCaption.includes(siteHost) &&
           !/log in on (the )?site|website/i.test(lockCaption),
-        'Telegram : /start → un seul message (carte), menu direct, aucun rappel de connexion / lien du site',
+        'Telegram : /start → un seul message (photo + carte CONNECT MENU), menu direct, aucun rappel de connexion / lien du site',
       );
       // PAIR sans aucune connexion : le jumelage démarre tout de suite.
       await lockBot.handleUpdate(lockMsg(100, '/pair 242061234567'));
@@ -2516,10 +2646,10 @@ async function main() {
         'Telegram : /login <nom> <mot de passe> → connexion directe, discussion liée, jumelage débloqué',
       );
       assert(
-        /『 LOGIN MENU 』/.test(directCard) && /『 PUBLIC MENU 』/.test(directCard) && !/『 ADMIN MENU 』/.test(directCard) &&
+        /『 CONNECT MENU 』/.test(directCard) && !/『 ADMIN MENU 』/.test(directCard) &&
           /◈ Name : /.test(directCard) && /◈ Status : Ready/.test(directCard) && /◈ Chat : direct · online/.test(directCard) &&
-          /» \/pair 24206…/.test(directCard) && /» \/login &lt;name&gt; &lt;password&gt;/.test(directCard),
-        'Telegram : la carte du menu (style Dentsu) est envoyée juste après la connexion : LOGIN + PUBLIC, statut Ready, compte en ligne',
+          directCard.includes('» /pair 242xxx') && directCard.includes('» /runtime') && directCard.includes('» /getmyid') && directCard.includes('» /info') && directCard.includes('» /help'),
+        'Telegram : la carte du menu (CONNECT MENU) est envoyée juste après la connexion : statut Ready, compte en ligne',
       );
       await lockBot.handleUpdate(lockMsg(150, '/pair 242061111111'));
       assert(lockPaired.length === 3 && lockPaired[2] === '242061111111' && /Generating a pairing code/.test(lockLast(150)), 'Telegram : /pair disponible après /login direct');

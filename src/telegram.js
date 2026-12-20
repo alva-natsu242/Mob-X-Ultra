@@ -53,6 +53,8 @@ const PUBLIC_MENU = [
   { command: 'writedev', description: 'Send a message to the developer' },
   { command: 'help', description: 'Show every command' },
   { command: 'id', description: 'Show your Telegram id' },
+  { command: 'getmyid', description: 'Show your Telegram id (alias)' },
+  { command: 'info', description: 'Show the command list (alias of /help)' },
   { command: 'cancel', description: 'Cancel the current pairing' },
 ];
 
@@ -414,12 +416,13 @@ function createTelegram({
   function menuKeyboard() {
     return {
       inline_keyboard: [
+        channelButtons(),
         [
           { text: '🔗 PAIR', callback_data: 'howto' },
           { text: '🛒 BUY', callback_data: 'buy' },
         ],
         [{ text: '🏠 HOME', callback_data: 'home' }],
-      ],
+      ].filter((row) => row.length),
     };
   }
 
@@ -861,8 +864,17 @@ function createTelegram({
 
   /* ── cards and command replies ───────────────────────────────────────── */
 
+  /* Chaînes à rejoindre (GROUP, CHAINE¹, CHAÎNE²) : boutons-lien du menu. */
+  function channelButtons() {
+    return requiredChannels().map((ch) => ({
+      text: `${ch.label === 'GROUP' ? '👥' : '📣'} ${ch.label}`,
+      url: ch.url,
+    }));
+  }
+
   const panelKeyboard = () => ({
     inline_keyboard: [
+      channelButtons(),
       [
         { text: '🔗 PAIR', callback_data: 'howto' },
         { text: '🛒 BUY', callback_data: 'buy' },
@@ -876,8 +888,85 @@ function createTelegram({
         // Chaîne Telegram du bot, en bas à droite du menu.
         { text: '📢 CHN', url: channelUrl },
       ],
-    ],
+    ].filter((row) => row.length),
   });
+
+  /* ── contrôle d'abonnement aux chaînes (join channel required) ───────── */
+
+  function requiredChannels() {
+    const list = config.telegramRequiredChannels;
+    return Array.isArray(list) ? list.filter((c) => c && c.username) : [];
+  }
+
+  const joinCache = new Map(); // userId -> { ok, missing, until }
+
+  /* Vérifie que l'utilisateur est membre (ou admin) de chaque chaîne via
+     getChatMember. Le bot doit être administrateur des chaînes pour lire les
+     membres. En cas d'erreur d'API autre que « utilisateur absent », on laisse
+     passer (fail-open) pour ne pas bloquer tout le monde si le bot n'a pas
+     encore ses droits d'admin. */
+  async function checkJoin(userId, { fresh = false } = {}) {
+    const channels = requiredChannels();
+    if (!channels.length) return { ok: true, missing: [] };
+    const key = String(userId);
+    const hit = joinCache.get(key);
+    if (!fresh && hit && hit.until > Date.now()) return hit;
+    const missing = [];
+    for (const ch of channels) {
+      let joined = true;
+      try {
+        const res = await call('getChatMember', { chat_id: ch.username, user_id: Number(key) || key });
+        const status = res && typeof res === 'object' ? res.status : '';
+        if (status) {
+          joined =
+            ['creator', 'administrator', 'member'].includes(status) ||
+            (status === 'restricted' && res.is_member !== false);
+        }
+      } catch (error) {
+        const desc = String((error && error.message) || '');
+        if (/user.?not.?participant|user not found|participant/i.test(desc)) joined = false;
+        else logger.warn(`Telegram getChatMember ${ch.username}:`, desc);
+      }
+      if (!joined) missing.push(ch);
+    }
+    const entry = { ok: missing.length === 0, missing, until: Date.now() + 60000 };
+    joinCache.set(key, entry);
+    if (joinCache.size > 500) joinCache.delete(joinCache.keys().next().value);
+    return entry;
+  }
+
+  function joinKeyboard() {
+    const channels = requiredChannels();
+    const rows = [];
+    for (let i = 0; i < channels.length; i += 2) {
+      rows.push(
+        channels.slice(i, i + 2).map((ch) => ({
+          text: `${ch.label === 'GROUP' ? '👥' : '📣'} ${ch.label}`,
+          url: ch.url,
+        })),
+      );
+    }
+    rows.push([{ text: '✅ VERIFY', callback_data: 'checkjoin' }]);
+    return { inline_keyboard: rows };
+  }
+
+  function joinText(missing = []) {
+    const channels = requiredChannels();
+    return [
+      '🔒 <b>JOIN CHANNEL REQUIRED</b>',
+      RULE,
+      'Join every channel below to unlock the bot, then tap <b>✅ VERIFY</b>.',
+      '',
+      ...channels.map((ch) => {
+        const ok = !missing.some((m) => m.username === ch.username);
+        return `${ok ? '✅' : '❌'} <b>${escapeHtml(ch.label)}</b> · ${escapeHtml(ch.username)}`;
+      }),
+    ].join('\n');
+  }
+
+  async function showJoinGate(chatId, missing, source = null) {
+    return renderScreen(chatId, { text: joinText(missing), keyboard: joinKeyboard(), source });
+  }
 
   function startCaption(from) {
     const name = escapeHtml((from && (from.first_name || from.username)) || 'there');
@@ -893,9 +982,11 @@ function createTelegram({
     ].join('\n');
   }
 
-  /* Carte du menu, façon « Dentsu Crash » : en-tête (nom, propriétaire,
-     version, statut, préfixe, compte relié) puis les commandes par section.
-     La section ADMIN n'apparaît que pour les administrateurs. */
+  /* Carte du menu, façon « Dentsu Crash » (capture 1) : en-tête (nom,
+     propriétaire, version, statut, préfixe, compte relié) puis la section
+     CONNECT MENU avec les commandes listées dans l'ordre :
+     /pair, /delpair, /listpair, /deluser, /runtime, /getmyid, /info, /help.
+     La section ADMIN MENU ne s'affiche que pour les administrateurs. */
   function menuCard(admin, chatId, userId, notice = '') {
     const id = String(userId === undefined || userId === null ? chatId : userId);
     const linked = auth ? auth.userByTelegram(id) : null;
@@ -918,18 +1009,15 @@ function createTelegram({
       lines.push(`◈ Chat : ${linked ? `${escapeHtml(linked.name)} · online` : 'not linked'}`);
     }
     lines.push(
-      ...section('LOGIN MENU'),
-      cmd('login', '<name> <password>'),
-      cmd('login', '<name>'),
-      cmd('pair', '24206…'),
-      cmd('cancel'),
-      cmd('id'),
-      ...section('PUBLIC MENU'),
-      cmd('start'),
-      cmd('help'),
-      cmd('ping'),
+      ...section('CONNECT MENU'),
+      cmd('pair', '242xxx'),
+      cmd('delpair', '242xxx'),
+      cmd('listpair'),
+      cmd('deluser'),
       cmd('runtime'),
-      cmd('writedev', '<message>'),
+      cmd('getmyid'),
+      cmd('info'),
+      cmd('help'),
     );
     if (admin) {
       lines.push(
@@ -980,8 +1068,9 @@ function createTelegram({
      courant s'il existe, sinon envoyé en photo (repli : texte). */
   async function startCard(chatId, from, isPrivate = true, source = null) {
     if (isPrivate) rememberBotUser(chatId);
+    const userId = from && from.id !== undefined ? from.id : chatId;
     return renderScreen(chatId, {
-      text: startCaption(from),
+      text: menuCard(isAdmin(userId), chatId, userId),
       keyboard: panelKeyboard(),
       photo: true,
       source,
@@ -1356,6 +1445,22 @@ function createTelegram({
     const source = screenOfMessage(cb.message);
     const isPrivate = !cb.message || !cb.message.chat || cb.message.chat.type === 'private';
 
+    /* Bouton ✅ VERIFY de l'écran « join channel required » : on revérifie
+       l'abonnement aux chaînes puis on ouvre le menu. Les autres boutons
+       (PAIR, BUY, PING, RUN, HOME) ne repassent pas par le contrôle. */
+    if (data === 'checkjoin') {
+      const gate = await checkJoin(userId, { fresh: true });
+      if (!gate.ok) {
+        await answerCallback(cb.id, '❌ Join all channels first.');
+        await showJoinGate(chatId, gate.missing, source);
+        return;
+      }
+      await answerCallback(cb.id, '✅ Verified — welcome!');
+      cancelPending(chatId, true);
+      await startCard(chatId, cb.from, isPrivate, source);
+      return;
+    }
+
     /* Accueil : le menu d'accueil remplace l'écran courant. */
     if (data === 'home') {
       await answerCallback(cb.id);
@@ -1471,7 +1576,19 @@ function createTelegram({
       return;
     }
 
-    const name = { aide: 'help', annuler: 'cancel', stop: 'cancel' }[cmd.name] || cmd.name;
+    const name =
+      { aide: 'help', annuler: 'cancel', stop: 'cancel', getmyid: 'id', info: 'help' }[cmd.name] || cmd.name;
+
+    /* Contrôle d'abonnement (join channel required) : l'utilisateur doit avoir
+       rejoint GROUP, CHAINE¹ et CHAÎNE² avant toute commande. Les admins du
+       bot Telegram ne sont pas bloqués. */
+    if (!isAdmin(userId)) {
+      const gate = await checkJoin(userId);
+      if (!gate.ok) {
+        await showJoinGate(chatId, gate.missing);
+        return;
+      }
+    }
 
     if (name === 'start') {
       await startCard(chatId, msg.from, isPrivate);
