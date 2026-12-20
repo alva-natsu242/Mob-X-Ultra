@@ -393,7 +393,7 @@ async function main() {
   /* 5. Sessions multiples (100 numéros) --------------------------------- */
   section('Sessions multiples');
   const { SessionManager, maskNumber } = require('../src/sessions');
-  const { MobXBot } = require('../src/bot');
+  const { MobXBot, BOOK_LIMITS } = require('../src/bot');
   const { Logger } = require('../src/logger');
   const logger = new Logger();
   logger.info = () => {};
@@ -898,7 +898,7 @@ async function main() {
       relayed.length === 1 &&
         sent.length === 0 &&
         Boolean(carousel) &&
-        cards.length === 5 &&
+        cards.length >= 2 && cards.length <= 10 &&
         carousel.carouselMessage?.messageVersion === 1 &&
         carousel.body?.text === '📖 Glisse ⬅️ ➡️' &&
         (relayed[0].options?.additionalNodes || []).some((n) => n.tag === 'biz' && (n.content || []).some((c) => c.tag === 'interactive' && c.attrs?.type === 'native_flow')) &&
@@ -906,18 +906,19 @@ async function main() {
         firstCard.header?.imageMessage?.mimetype === 'image/jpeg' &&
         cards.every((c) => c.header?.imageMessage?.mimetype === 'image/jpeg') &&
         /M O B - X - U L T R A/.test(firstText) &&
-        /Page : 1\/5 — 𝗦𝘆𝘀𝘁𝗲𝗺 · 𝗣𝗿𝗶𝘃𝗮𝗰𝘆/.test(firstText) &&
-        /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(firstText) && /╭──⫷⫸ 𝗣𝗿𝗶𝘃𝗮𝗰𝘆 ⫷⫸──╮/.test(firstText) &&
+        new RegExp(`Page : 1/${cards.length}`).test(firstText) &&
+        /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(firstText) &&
         firstText.trimEnd().endsWith('╰────────────────╯'),
-      '.menu2 : carrousel interactif (1 message à faire glisser) — 5 cartes, photo du bot en en-tête, texte de chaque page',
+      '.menu2 : carrousel interactif (1 message à faire glisser) — 2 à 10 cartes, photo du bot en en-tête, texte de chaque page',
     );
     assert(
       cards.every((c) => c.nativeFlowMessage && (c.nativeFlowMessage.buttons || []).length === 0) &&
         cards.every((c) => !c.footer && Object.keys(c).sort().join(',') === 'body,header,nativeFlowMessage') &&
-        cards.every((c) => (c.body?.text || '').length > 700) &&
+        cards.every((c) => (c.body?.text || '').length <= BOOK_LIMITS.maxChars && (c.body?.text || '').split('\n').length <= BOOK_LIMITS.maxLines) &&
+        new Set(cardsText.map((t) => t.split('\n').length)).size === 1 &&
         !cardsText.join('\n').includes('menu2:') &&
         !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
-      '.menu2 : chaque carte garde nativeFlowMessage (sans lui WhatsApp ignore le carrousel) mais sans aucun bouton ; ni footer ni URL visible',
+      '.menu2 : chaque carte garde nativeFlowMessage mais sans bouton ; ni footer ni URL ; cartes courtes (sans « Voir plus ») et de même hauteur (même nombre de lignes, pas d\'espace vide)',
     );
     assert(
       !String(cards[0].footer?.text || '').trim() &&
@@ -926,29 +927,23 @@ async function main() {
       '.menu2 : aucune signature « Mob-X-Ultra · 1/5 » sur les cartes ni dans le carrousel',
     );
 
-    // 5 pages regroupées couvrant toutes les rubriques, dans l'ordre.
+    // Cartes équilibrées couvrant toutes les rubriques, dans l'ordre.
     const pages = bot.bookPages();
-    const pageKeys = pages.map((pg) => pg.key);
-    const expectedGroups = ['system+privacy', 'chat+media+audio', 'converter+logo', 'group+ai', 'personal+game+fun+compliment'];
+    const sectionOrder = registry.sectionsOf(bot.store.prefix).map((sec) => sec.key);
+    const seenOrder = [...new Set(pages.flatMap((pg) => pg.sections.map((sec) => sec.key)))];
+    const counts = pages.map((pg) => pg.items.length);
     assert(
-      pages.length === 5 &&
-        JSON.stringify(pageKeys) === JSON.stringify(expectedGroups) &&
+      pages.length === cards.length &&
+        JSON.stringify(seenOrder) === JSON.stringify(sectionOrder) &&
+        counts.slice(0, -1).every((n) => n === counts[0]) && counts[counts.length - 1] <= counts[0] &&
         pages.every((pg, i) => pg.text.includes(`Page : ${i + 1}/${pages.length}`) && pg.text.includes('╭──⫷⫸ ') && pg.text.trimEnd().endsWith('╰────────────────╯')) &&
-        pages.every((pg, i) => pg.sections.every((sec) => sec.items.length > 0 && pg.text.includes('╭──⫷⫸ ' + sec.title + ' ⫷⫸──╮') && sec.items.every((it) => pg.text.includes('│☇ ' + it)))) &&
+        pages.every((pg) => pg.sections.every((sec) => sec.items.length > 0 && pg.text.includes('╭──⫷⫸ ' + sec.title + ' ⫷⫸──╮') && sec.items.every((it) => pg.text.includes('│☇ ' + it)))) &&
         JSON.stringify(cardsText) === JSON.stringify(pages.map((pg) => pg.text)),
-      '.menu2 : 5 pages regroupées dans l\'ordre (System·Privacy / Chat·Media·Audio / Converter·Logo / Group·AI / Personal·Game·Adver·Compliment), chaque rubrique encadrée',
+      '.menu2 : commandes réparties à parts égales sur les cartes, rubriques dans l\'ordre, chaque rubrique encadrée',
     );
     const allCards = cardsText.join('\n');
     const absentBook = registry.list().filter((cmd) => !allCards.includes(`│☇ .${cmd.menuLabel || cmd.name}`)).map((cmd) => cmd.name);
     assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent dans le carrousel', absentBook.slice(0, 8).join(', '));
-    assert(
-      cardsText[1].includes('𝗖𝗵𝗮𝘁') && cardsText[1].includes('𝗠𝗲𝗱𝗶𝗮') && cardsText[1].includes('𝗔𝘂𝗱𝗶𝗼') &&
-        cardsText[2].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && cardsText[2].includes('𝗟𝗼𝗴𝗼') &&
-        cardsText[3].includes('𝗚𝗿𝗼𝘂𝗽') && cardsText[3].includes('AI') &&
-        cardsText[4].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && cardsText[4].includes('𝗚𝗮𝗺𝗲') && cardsText[4].includes('𝗔𝗱𝘃𝗲𝗿') && cardsText[4].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁') &&
-        /Page : 5\/5/.test(cardsText[4]),
-      '.menu2 : cartes 2..5 = Chat·Media·Audio, Converter·Logo, Group·AI, Personal·Game·Adver·Compliment',
-    );
     const menuBodyNow = registry.getMainMenu(ctx);
     assert(['𝗔𝘂𝗱𝗶𝗼', '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', '𝗟𝗼𝗴𝗼'].every((t) => menuBodyNow.includes(`╭──⫷⫸ ${t} ⫷⫸──╮`)), '.menu : les nouveaux modules AUDIO, CONVERTER et LOGO sont visibles');
 

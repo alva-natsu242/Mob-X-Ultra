@@ -74,16 +74,29 @@ function mainMenu({ prefix, botName, ownerName, userLabel, runtime, version, sec
    l'en-tête Mob-X-Ultra, puis le bloc de la rubrique (une page = un bloc). */
 function bookPage({ prefix, botName, ownerName, userLabel, runtime, version, section, sections, page, pages }) {
   const list = ((sections && sections.length ? sections : [section]) || []).filter(Boolean);
-  const title = list.map((item) => item.title).join(' · ');
-  // En-tête bref : la légende d'une photo est limitée à 1024 caractères par
-  // WhatsApp, et chaque page (toutes les commandes de ses rubriques) doit y
-  // tenir entière, sans être coupée.
+  // En-tête très bref (le nom des rubriques est déjà dans chaque cadre) :
+  // WhatsApp coupe le corps d'une carte vers ~600 caractères / ~50 lignes
+  // avec « Voir plus », et laisse alors un grand espace vide sous la carte.
   const head = [
     '> ✦  M O B - X - U L T R A  ✦',
-    `> ▸ Page : ${page}/${pages} — ${title}`,
+    `> ▸ Page : ${page}/${pages}`,
   ].join('\n');
   const blocks = list.map((item) => listBlock(item.title, item.items));
-  return [head, ...blocks].join('\n\n');
+  return [head, ...blocks].join('\n\n').trimEnd();
+}
+
+/* Complète une page avec des lignes « │ » (avant le dernier ╰───╯) pour
+   qu'elle ait exactement `lines` lignes : toutes les cartes du carrousel ont
+   alors la même hauteur. WhatsApp supprime les lignes vides en fin de
+   message, d'où le caractère « │ » plutôt qu'une ligne vide. */
+function padBookPage(text, lines) {
+  const rows = String(text || '').split('\n');
+  const missing = lines - rows.length;
+  if (missing <= 0) return rows.join('\n');
+  const last = rows.lastIndexOf(BOX_BOTTOM);
+  const at = last >= 0 ? last : rows.length;
+  rows.splice(at, 0, ...Array(missing).fill('│'));
+  return rows.join('\n');
 }
 
 /* Message de bienvenue envoyé au propriétaire quand la session se connecte. */
@@ -91,4 +104,4 @@ function welcomeText({ botName, ownerLabel, prefix, mode, total, lang = 'fr' }) 
   return t(lang, 'welcome.body', { botName, ownerLabel, prefix, mode, total });
 }
 
-module.exports = { CATEGORIES, ORDER, mainMenu, listBlock, bookPage, welcomeText };
+module.exports = { CATEGORIES, ORDER, mainMenu, listBlock, bookPage, padBookPage, welcomeText };

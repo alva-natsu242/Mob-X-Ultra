@@ -20,7 +20,7 @@ const { config } = require('./config');
 const { Store } = require('./store');
 const registry = require('./commands');
 const viewOnceCache = require('./viewonce');
-const { welcomeText, bookPage } = require('./menu');
+const { welcomeText, bookPage, padBookPage } = require('./menu');
 const { t: translate } = require('./i18n');
 const {
   sleep,
@@ -43,16 +43,22 @@ const LINK_RE = /(https?:\/\/|www\.|chat\.whatsapp\.com\/|t\.me\/)/i;
    propre message (fromMe, ex. « .menu » tapé dans son chat perso), le
    participant sortait vide et WhatsApp n'affichait pas la citation. On
    construit donc contextInfo nous-mêmes, avec le bon participant. */
-/* .menu2 : les rubriques du menu sont regroupées en 5 pages. Chaque page est
-   assez longue pour que WhatsApp la coupe lui-même avec « Voir plus » (les
-   cartes du carrousel ont alors toutes la même hauteur, sans espace vide). */
-const BOOK_GROUPS = [
-  ['system', 'privacy'],
-  ['chat', 'media', 'audio'],
-  ['converter', 'logo'],
-  ['group', 'ai'],
-  ['personal', 'game', 'fun', 'compliment'],
-];
+/* .menu2 : carrousel de cartes de MÊME hauteur.
+   Cause de l'espace vide sous les cartes : WhatsApp donne à toutes les cartes
+   d'un carrousel la hauteur de la plus haute, et cette hauteur est calculée
+   sur le texte complet (et non sur le texte raccourci par « Voir plus »).
+   Avec 5 pages très longues et de tailles inégales (≈ 40 à 80 lignes),
+   chaque carte affichait quelques lignes + « Voir plus » puis un grand vide.
+   Correctif : toutes les commandes sont réparties à parts égales sur 10
+   cartes au maximum (limite WhatsApp), chaque carte reste assez courte pour
+   ne jamais déclencher « Voir plus », et les cartes sont complétées par des
+   lignes « │ » pour avoir exactement le même nombre de lignes. */
+const BOOK_MAX_CARDS = 10;
+const BOOK_MAX_ITEMS = 30; // commandes par carte au maximum (avant d'ajouter des cartes)
+// WhatsApp coupe une carte vers ~600 caractères / ~50 lignes (« Voir plus ») :
+// on garde une marge. Limites vérifiées par scripts/check.js.
+const BOOK_MAX_CHARS = 540;
+const BOOK_MAX_LINES = 46;
 
 function quoteContext(sock, msg) {
   if (!msg || !msg.key || !msg.message) return null;
@@ -1536,57 +1542,71 @@ class MobXBot extends EventEmitter {
 
   /* ── .menu2 : menu en carrousel (pages que l'on fait glisser) ─────────── */
 
-  /* Pages du carrousel : les rubriques (SYSTEM, PRIVACY…) sont regroupées
-     selon BOOK_GROUPS, une carte par page. Même encadrement que le menu
-     simple : en-tête Mob-X-Ultra puis un cadre par rubrique. */
+  /* Pages du carrousel : toutes les commandes (dans l'ordre des rubriques)
+     sont réparties à parts égales sur N cartes (N ≤ 10). Une rubrique peut
+     continuer sur la carte suivante. Chaque carte garde le même encadrement
+     que le menu simple (en-tête Mob-X-Ultra puis un cadre par rubrique) et
+     toutes les cartes ont le même nombre de lignes (voir BOOK_MAX_CARDS). */
   bookPages(ctx = null) {
     const prefix = this.store.prefix;
-    const sections = registry.sectionsOf(prefix);
-    const byKey = new Map(sections.map((section) => [section.key, section]));
-    const used = new Set();
+    const sections = registry.sectionsOf(prefix).filter((section) => section.items.length);
+    const totalItems = sections.reduce((sum, section) => sum + section.items.length, 0);
+    if (!totalItems) return [];
+    const pages = Math.min(BOOK_MAX_CARDS, Math.max(1, Math.ceil(totalItems / BOOK_MAX_ITEMS)));
+    const perPage = Math.ceil(totalItems / pages);
+
+    // Découpe : on remplit chaque carte avec perPage commandes.
     const groups = [];
-    for (const keys of BOOK_GROUPS) {
-      const list = keys.map((key) => byKey.get(key)).filter(Boolean);
-      if (!list.length) continue;
-      groups.push(list);
-      list.forEach((section) => used.add(section.key));
+    let current = [];
+    let count = 0;
+    for (const section of sections) {
+      let offset = 0;
+      while (offset < section.items.length) {
+        const room = perPage - count;
+        const items = section.items.slice(offset, offset + room);
+        current.push({ key: section.key, title: section.title, items });
+        offset += items.length;
+        count += items.length;
+        if (count >= perPage && groups.length < pages - 1) {
+          groups.push(current);
+          current = [];
+          count = 0;
+        }
+      }
     }
-    const rest = sections.filter((section) => !used.has(section.key));
-    if (rest.length) {
-      if (groups.length) groups[groups.length - 1].push(...rest);
-      else groups.push(rest);
-    }
+    if (current.length) groups.push(current);
+
     const userLabel = ctx ? this.userLabelFor(ctx) : '—';
     const runtime = formatUptime(Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)));
-    const pages = groups.length;
-    return groups.map((group, i) => {
-      const title = group.map((section) => section.title).join(' · ');
-      return {
-        index: i,
-        key: group.map((section) => section.key).join('+'),
-        title,
-        label: `${i + 1}/${pages}`,
+    const texts = groups.map((group, i) =>
+      bookPage({
+        prefix,
+        botName: this.store.botName,
+        ownerName: this.ownerName(),
+        userLabel,
+        runtime,
+        version: config.menuVersion,
         sections: group,
-        items: group.flatMap((section) => section.items),
-        text: bookPage({
-          prefix,
-          botName: this.store.botName,
-          ownerName: this.ownerName(),
-          userLabel,
-          runtime,
-          version: config.menuVersion,
-          sections: group,
-          page: i + 1,
-          pages,
-        }),
-      };
-    });
+        page: i + 1,
+        pages: groups.length,
+      }),
+    );
+    // Même nombre de lignes sur chaque carte → même hauteur, aucun espace vide.
+    const maxLines = Math.max(...texts.map((text) => text.split('\n').length));
+    return groups.map((group, i) => ({
+      index: i,
+      key: group.map((section) => section.key).join('+'),
+      title: [...new Set(group.map((section) => section.title))].join(' · '),
+      label: `${i + 1}/${groups.length}`,
+      sections: group,
+      items: group.flatMap((section) => section.items),
+      text: padBookPage(texts[i], maxLines),
+    }));
   }
 
   /* Cartes du carrousel : une carte par page (10 cartes au maximum, la
-     limite de WhatsApp). Chaque carte porte le texte complet de sa page :
-     WhatsApp l'affiche raccourci avec « Voir plus » quand il est long. */
-  bookCards(ctx = null, max = 10) {
+     limite de WhatsApp). */
+  bookCards(ctx = null, max = BOOK_MAX_CARDS) {
     return this.bookPages(ctx).slice(0, max);
   }
 
@@ -1971,4 +1991,4 @@ class MobXBot extends EventEmitter {
   }
 }
 
-module.exports = { MobXBot };
+module.exports = { MobXBot, BOOK_LIMITS: { maxCards: BOOK_MAX_CARDS, maxItems: BOOK_MAX_ITEMS, maxChars: BOOK_MAX_CHARS, maxLines: BOOK_MAX_LINES } };
