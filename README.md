@@ -409,7 +409,9 @@ publique YouTube en repli) avant d'interroger davidcyril.
   pour voir les commandes — aucun bouton `◀️`/`▶️`. Chaque carte = un bloc (page 1 SYSTEM,
   page 2 PRIVACY, …, en-tête Mob-X-Ultra, encadrement `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯`
   du menu simple) avec la photo `assets/menu.jpg` en en-tête et les boutons `📍 PING`,
-  `📢 CHANNEL` (chaîne WhatsApp) et `🌐 CONNECT` (site de jumelage). WhatsApp limite le
+  `📢 CHANNEL` (chaîne WhatsApp) et `🌐 CONNECT` (site de jumelage). Le carrousel est envoyé
+  via `relayMessage` avec le nœud `biz` interactif (`native_flow`) — sans lui WhatsApp ignore
+  le message. WhatsApp limite le
   carrousel à 10 cartes : les 9 premiers blocs ont leur carte, et les blocs Personal, Game,
   Adver et Compliment sont réunis sur la 10e carte (`Page : 10-13/13`, toutes leurs commandes
   restent affichées). Si WhatsApp refuse le carrousel, repli sur `.menu`.

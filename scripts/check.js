@@ -899,10 +899,11 @@ async function main() {
         Boolean(carousel) &&
         cards.length === 10 &&
         carousel.carouselMessage?.messageVersion === 1 &&
+        /Glisse de gauche à droite pour voir les commandes/.test(carousel.body?.text || '') &&
+        (relayed[0].options?.additionalNodes || []).some((n) => n.tag === 'biz' && (n.content || []).some((c) => c.tag === 'interactive' && c.attrs?.type === 'native_flow')) &&
         firstCard.header?.hasMediaAttachment === true &&
         firstCard.header?.imageMessage?.mimetype === 'image/jpeg' &&
         cards.every((c) => c.header?.imageMessage?.mimetype === 'image/jpeg') &&
-        /Glisse de gauche à droite/.test(carousel.body?.text || '') &&
         /M O B - X - U L T R A/.test(cardsText[0]) &&
         /Page : 1\/13 — 𝗦𝘆𝘀𝘁𝗲𝗺/.test(cardsText[0]) &&
         /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(cardsText[0]) &&

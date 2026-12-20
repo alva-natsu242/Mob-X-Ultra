@@ -1617,19 +1617,35 @@ class MobXBot extends EventEmitter {
     }));
     const interactiveMessage = {
       header: { title: '', hasMediaAttachment: false },
-      body: {
-        text: [
-          '╭────────────────╮',
-          '> ✦  M O B - X - U L T R A  ✦',
-          '> 📖 Menu en pages — Glisse de gauche à droite pour voir les commandes ⬅️ ➡️',
-          '╰────────────────╯',
-        ].join('\n'),
-      },
+      body: { text: '📖 Menu en pages — Glisse de gauche à droite pour voir les commandes ⬅️ ➡️' },
       footer: { text: `${this.store.botName} · ${total} pages` },
       carouselMessage: { cards: rawCards, messageVersion: 1 },
     };
     if (contextInfo) interactiveMessage.contextInfo = contextInfo;
     return { interactiveMessage };
+  }
+
+  /* Nœud « biz » interactif (native_flow) : sans lui, WhatsApp ignore
+     silencieusement un message interactif qui n'a pas de nativeFlowMessage à
+     la racine (cas du carrousel : ses boutons sont dans chaque carte). Même
+     contenu que le nœud ajouté par Baileys pour les messages interactifs. */
+  bookBizNodes() {
+    const ts = Math.floor(Date.now() / 1000) - 77980457;
+    return [{
+      tag: 'biz',
+      attrs: { actual_actors: '2', host_storage: '2', privacy_mode_ts: `${ts}` },
+      content: [
+        {
+          tag: 'engagement',
+          attrs: { customer_service_state: 'open', conversation_state: 'open' },
+        },
+        {
+          tag: 'interactive',
+          attrs: { type: 'native_flow', v: '1' },
+          content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' }, content: [] }],
+        },
+      ],
+    }];
   }
 
   /* .menu2 : envoie le carrousel (la photo du bot est envoyée une seule fois
@@ -1656,7 +1672,7 @@ class MobXBot extends EventEmitter {
         }
         const raw = this.bookCarousel(cards, total, imageMessage, context);
         const waMsg = lib.generateWAMessageFromContent(ctx.chat, lib.proto.Message.fromObject(raw), {});
-        const msgId = await sock.relayMessage(ctx.chat, waMsg.message, { messageId: waMsg.key.id });
+        const msgId = await sock.relayMessage(ctx.chat, waMsg.message, { messageId: waMsg.key.id, additionalNodes: this.bookBizNodes() });
         return this.track({ ...waMsg, key: { ...waMsg.key, id: waMsg.key.id || msgId } });
       } catch (error) {
         this.logger.warn('menu2 (carrousel refusé, repli menu simple) :', error.message);
