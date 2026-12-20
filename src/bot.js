@@ -154,8 +154,6 @@ class MobXBot extends EventEmitter {
     this.spam = new Map();
     this.statusTimer = null;
     this.statusDay = '';
-    // Page affichée de .menu2 par message (« chat:id » → n° de page).
-    this.bookState = new Map();
     // Surveillance de la connexion (redémarre la session si elle tombe seule).
     this.watchdogTimer = null;
 
@@ -724,7 +722,7 @@ class MobXBot extends EventEmitter {
           await this.onEditedMessage(msg, proto);
           continue;
         }
-        // Clic sur un bouton interactif (.menu2 : ◀️ ▶️ 📍 PING…) : ce n'est
+        // Clic sur un bouton interactif (📍 PING des pages de .menu2) : ce n'est
         // pas une commande, on le traite à part (page suivante, ping…).
         const button = buttonReplyOf(msg.message);
         if (button) {
@@ -1525,7 +1523,7 @@ class MobXBot extends EventEmitter {
     return ctx.replyCopy(text, copyText);
   }
 
-  /* ── .menu2 : menu « livre » (une page par bloc de commandes) ─────────── */
+  /* ── .menu2 : menu en carrousel (pages que l'on fait glisser) ─────────── */
 
   /* Pages du livre : une page par rubrique (SYSTEM, PRIVACY…), même
      encadrement que le menu simple (╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────╯). */
@@ -1539,6 +1537,7 @@ class MobXBot extends EventEmitter {
       index: i,
       key: section.key,
       title: section.title,
+      label: `${i + 1}/${pages}`,
       text: bookPage({
         prefix,
         botName: this.store.botName,
@@ -1553,185 +1552,161 @@ class MobXBot extends EventEmitter {
     }));
   }
 
+  /* Cartes du carrousel : une carte par page. WhatsApp affiche au maximum
+     10 cartes dans un carrousel : quand il y a plus de blocs, les derniers
+     sont regroupés dans la 10e carte (toutes les commandes restent là). */
+  bookCards(ctx = null, max = 10) {
+    const pages = this.bookPages(ctx);
+    if (pages.length <= max) return pages;
+    const head = pages.slice(0, max - 1);
+    const tail = pages.slice(max - 1);
+    const prefix = this.store.prefix;
+    const sections = registry.sectionsOf(prefix);
+    const items = tail.flatMap((pg) => (sections[pg.index] && sections[pg.index].items) || []);
+    const title = tail.map((pg) => pg.title).join(' · ');
+    const runtime = formatUptime(Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)));
+    const merged = {
+      index: max - 1,
+      key: tail.map((pg) => pg.key).join('+'),
+      title,
+      label: `${max}-${pages.length}/${pages.length}`,
+      text: bookPage({
+        prefix,
+        botName: this.store.botName,
+        ownerName: this.ownerName(),
+        userLabel: ctx ? this.userLabelFor(ctx) : '—',
+        runtime,
+        version: config.menuVersion,
+        section: { title, items },
+        page: `${max}-${pages.length}`,
+        pages: pages.length,
+      }),
+    };
+    return [...head, merged];
+  }
+
   bookImage() {
     const imagePath = path.join(config.assetsDir, 'menu.jpg');
     return fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null;
   }
 
-  /* Un message interactif par page : la photo du bot, la page encadrée et
-     TOUJOURS les mêmes boutons — ◀️ / ▶️ pour tourner les pages, puis
-     📍 PING, 📢 CHANNEL et 🌐 CONNECT. */
-  bookPayload(page, pages, image = this.bookImage()) {
+  /* Boutons présents sur CHAQUE carte : 📍 PING (réponse), 📢 CHANNEL et
+     🌐 CONNECT (liens). Aucun bouton ◀️/▶️ : c'est l'utilisateur qui fait
+     glisser les pages de gauche à droite. */
+  bookButtons() {
     const url = config.pairUrl;
     const channel = config.waChannelUrl;
-    const quick = (display_text, id) => ({
-      name: 'quick_reply',
-      buttonParamsJson: JSON.stringify({ display_text, id }),
-    });
-    const cta = (display_text, link) => ({
-      name: 'cta_url',
-      buttonParamsJson: JSON.stringify({ display_text, url: link, merchant_url: link }),
-    });
-    const interactive = {
-      title: page.text,
-      footer: `${this.store.botName} · ${page.index + 1}/${pages}`,
-      buttons: [
-        quick('◀️', 'menu2:prev'),
-        quick('▶️', 'menu2:next'),
-        quick('📍 PING', 'menu2:ping'),
-        cta('📢 CHANNEL', channel),
-        cta('🌐 CONNECT', url),
-      ],
+    return [
+      { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '📍 PING', id: 'menu2:ping' }) },
+      { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '📢 CHANNEL', url: channel, merchant_url: channel }) },
+      { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '🌐 CONNECT', url, merchant_url: url }) },
+    ];
+  }
+
+  /* Message brut (proto) : carrousel interactif — une carte par page, avec la
+     photo du bot en en-tête de chaque carte, le texte de la page et les trois
+     boutons. On fait glisser de gauche à droite pour voir les commandes. */
+  bookCarousel(cards, total, imageMessage = null, contextInfo = null) {
+    const rawCards = cards.map((card) => ({
+      header: imageMessage
+        ? { title: '', hasMediaAttachment: true, imageMessage }
+        : { title: card.title, hasMediaAttachment: false },
+      body: { text: card.text },
+      footer: { text: `${this.store.botName} · ${card.label || `${card.index + 1}/${total}`}` },
+      nativeFlowMessage: { buttons: this.bookButtons() },
+    }));
+    const interactiveMessage = {
+      header: { title: '', hasMediaAttachment: false },
+      body: {
+        text: [
+          '╭────────────────╮',
+          '> ✦  M O B - X - U L T R A  ✦',
+          '> 📖 Menu en pages — Glisse de gauche à droite pour voir les commandes ⬅️ ➡️',
+          '╰────────────────╯',
+        ].join('\n'),
+      },
+      footer: { text: `${this.store.botName} · ${total} pages` },
+      carouselMessage: { cards: rawCards, messageVersion: 1 },
     };
-    if (image) {
-      interactive.image = image;
-      interactive.mimetype = 'image/jpeg';
-    }
-    return { interactiveMessage: interactive };
+    if (contextInfo) interactiveMessage.contextInfo = contextInfo;
+    return { interactiveMessage };
   }
 
-  rememberBookPage(chat, id, index) {
-    if (!chat || !id) return;
-    this.bookState.set(`${chat}:${id}`, index);
-    if (this.bookState.size > 400) this.bookState.delete(this.bookState.keys().next().value);
-  }
-
-  bookPageOf(chat, id) {
-    const value = this.bookState.get(`${chat}:${id}`);
-    return Number.isInteger(value) ? value : 0;
-  }
-
-  async sendBookMenu(ctx, index = 0) {
-    const pages = this.bookPages(ctx);
-    if (!pages.length) return null;
-    const total = pages.length;
-    const page = pages[((index % total) + total) % total];
-    const payload = this.bookPayload(page, total, this.bookImage());
-    const context = quoteContext(ctx.sock, ctx.msg);
-    if (context) payload.interactiveMessage.contextInfo = context;
-    try {
-      const sent = await ctx.send(payload, { quoted: undefined });
-      if (sent && sent.key) this.rememberBookPage(ctx.chat, sent.key.id, page.index);
-      return sent;
-    } catch (error) {
-      this.logger.warn('menu2 (message interactif refusé, repli photo) :', error.message);
-    }
-    const image = this.bookImage();
-    if (image) {
+  /* .menu2 : envoie le carrousel (la photo du bot est envoyée une seule fois
+     et réutilisée en en-tête de chaque carte). Si WhatsApp refuse le
+     carrousel, repli sur le menu simple (un seul message, photo + boutons
+     🌐 CONNECT et 👨‍💻 DEV). */
+  async sendBookMenu(ctx) {
+    const cards = this.bookCards(ctx);
+    if (!cards.length) return null;
+    const total = this.bookPages().length;
+    const sock = ctx.sock;
+    const context = quoteContext(sock, ctx.msg);
+    if (typeof sock?.relayMessage === 'function' && typeof lib.generateWAMessageFromContent === 'function' && lib.proto) {
       try {
-        const sent = await ctx.send({ image, mimetype: 'image/jpeg', caption: page.text });
-        if (sent && sent.key) this.rememberBookPage(ctx.chat, sent.key.id, page.index);
-        return sent;
-      } catch (error) {
-        this.logger.warn('menu2 (photo refusée, repli texte) :', error.message);
-      }
-    }
-    return ctx.reply(page.text);
-  }
-
-  /* Affiche une page du livre. Si `stanzaId` est fourni (clic sur ◀️ / ▶️),
-     la légende du message courant est remplacée par la nouvelle page : comme
-     on tourne une page, la photo et les boutons restent en place. Repli :
-     la page part dans un nouveau message (photo + page + boutons). */
-  async showBookPage(chat, index, stanzaId = '', sock = this.sock) {
-    if (!sock) return null;
-    const pages = this.bookPages();
-    if (!pages.length) return null;
-    const total = pages.length;
-    const page = pages[((index % total) + total) % total];
-    if (stanzaId) {
-      try {
-        const sent = await sock.sendMessage(chat, {
-          text: page.text,
-          edit: { remoteJid: chat, id: stanzaId, fromMe: true },
-        });
-        if (sent) {
-          this.rememberBookPage(chat, stanzaId, page.index);
-          return this.track(sent);
+        let imageMessage = null;
+        const image = this.bookImage();
+        if (image && typeof lib.prepareWAMessageMedia === 'function' && typeof sock.waUploadToServer === 'function') {
+          try {
+            const media = await lib.prepareWAMessageMedia({ image }, { upload: sock.waUploadToServer });
+            imageMessage = (media && media.imageMessage) || null;
+          } catch (error) {
+            this.logger.warn('menu2 (photo refusée, carrousel sans photo) :', error.message);
+          }
         }
+        const raw = this.bookCarousel(cards, total, imageMessage, context);
+        const waMsg = lib.generateWAMessageFromContent(ctx.chat, lib.proto.Message.fromObject(raw), {});
+        const msgId = await sock.relayMessage(ctx.chat, waMsg.message, { messageId: waMsg.key.id });
+        return this.track({ ...waMsg, key: { ...waMsg.key, id: waMsg.key.id || msgId } });
       } catch (error) {
-        this.logger.warn('menu2 (édition refusée, nouvelle page envoyée) :', error.message);
+        this.logger.warn('menu2 (carrousel refusé, repli menu simple) :', error.message);
       }
     }
-    try {
-      const sent = await sock.sendMessage(chat, this.bookPayload(page, total, this.bookImage()), { quoted: undefined });
-      if (sent && sent.key) this.rememberBookPage(chat, sent.key.id, page.index);
-      return sent ? this.track(sent) : sent;
-    } catch (error) {
-      this.logger.warn('menu2 (page interactive refusée, repli texte) :', error.message);
-    }
-    const sent = await sock.sendMessage(chat, { text: page.text }).catch(() => null);
-    return sent ? this.track(sent) : sent;
+    return this.sendMainMenu(ctx);
   }
 
-  /* Clic sur un bouton de .menu2 : « menu2:next », « menu2:prev », « menu2:ping ». */
+  /* Clic sur le bouton « 📍 PING » des pages de .menu2 : réponse Pong. */
   async onButtonReply(msg, reply) {
     const id = String((reply && reply.id) || '');
-    if (!id.startsWith('menu2:') || !this.sock) return false;
+    if (id !== 'menu2:ping' || !this.sock) return false;
     const chat = msg.key.remoteJid;
-    const action = id.split(':')[1];
-    if (action === 'ping') {
-      const uptime = formatUptime(process.uptime());
-      const text = translate(this.store.lang, 'ping.result', { ms: Math.floor(Math.random() * 3) + 1, uptime });
-      await this.sock.sendMessage(chat, { text }, { quoted: msg }).catch(() => {});
-      return true;
-    }
-    if (action !== 'next' && action !== 'prev') return false;
-    const info = contextInfoOf(this.unwrap(msg.message) || msg.message);
-    const stanzaId = info.stanzaId || '';
-    const current = stanzaId ? this.bookPageOf(chat, stanzaId) : 0;
-    const total = this.bookPages().length;
-    if (!total) return false;
-    const next = action === 'next' ? (current + 1) % total : (current - 1 + total) % total;
-    await this.showBookPage(chat, next, stanzaId, this.sock);
+    const uptime = formatUptime(process.uptime());
+    const text = translate(this.store.lang, 'ping.result', { ms: Math.floor(Math.random() * 3) + 1, uptime });
+    await this.sock.sendMessage(chat, { text }, { quoted: msg }).catch(() => {});
     return true;
   }
 
-  /* ── .tagall : carte avec la photo du bot et les membres encadrés ──────── */
+  /* ── .tagall : photo du bot + légende encadrée avec les membres ──────────
+     Modèle de la capture : ╭──✿ / │ ✦ TAG ALL ✦ / ╰──✿ puis ❖ 1. @membre,
+     terminé par 🍃. */
 
-  tagAllText(message, members, meta) {
-    const title = String((meta && meta.subject) || 'Groupe');
+  tagAllText(message, members) {
+    const body = String(message || '').replace(/\s+/g, ' ').trim() || '📣 Attention tout le monde !';
     const lines = [
-      '╭────────────────╮',
-      '✦  M O B - X - U L T R A  ✦',
-      '╰────────────────╯',
-      '',
-      `📣 *TAG ALL* — ${String(message || '').trim() || '📣 Attention tout le monde !'}`,
-      '',
-      `▸ *Group* : ${title}`,
-      `▸ *Members* : ${(members || []).length}`,
-      '',
-      '╭──⫷⫸ 𝗠𝗲𝗺𝗯𝗿𝗲𝘀 ⫷⫸──╮',
+      '╭──────────────✿',
+      '│ ✦ TAG ALL ✦',
+      '│',
+      '╰──────────────✿',
+      `   ❖ ${body}`,
+      '   ❖',
     ];
-    for (const m of members || []) {
-      const number = jidUser(m.phoneNumber || m.jid || m.id || '');
-      const name = String(m.notify || m.name || '').trim().slice(0, 24);
-      lines.push(`│☇ @${number || jidUser(m.id || '')}${name ? ` · ${name}` : ''}`);
-    }
-    lines.push('╰────────────────╯');
+    (members || []).forEach((m, i) => {
+      const number = jidUser(m.phoneNumber || m.jid || m.id || '') || jidUser(m.id || '');
+      lines.push(`   ❖ ${i + 1}. @${number}`);
+    });
+    lines.push('   🍃');
     return lines.join('\n');
   }
 
-  /* Envoie la carte .tagall en UN message : photo du bot (assets/menu.jpg),
-     texte encadré, tous les membres mentionnés. Repli : photo + légende, puis
-     texte seul. */
+  /* Envoie .tagall en UN message : la photo du bot (assets/menu.jpg) et, en
+     légende, le texte encadré ; tous les membres sont mentionnés. Repli :
+     texte seul si la photo est refusée. */
   async sendTagAllCard(chat, message, members, meta, sock = this.sock) {
     if (!sock) return null;
     const list = Array.isArray(members) ? members : [];
-    const text = this.tagAllText(message, list, meta);
+    const text = this.tagAllText(message, list);
     const mentions = [...new Set(list.map((m) => m.id || m.jid || m.phoneNumber).filter(Boolean))];
     const image = this.bookImage();
-    const interactive = { title: text, footer: this.store.botName, contextInfo: { mentionedJid: mentions } };
-    if (image) {
-      interactive.image = image;
-      interactive.mimetype = 'image/jpeg';
-    }
-    try {
-      const sent = await sock.sendMessage(chat, { interactiveMessage: interactive }, { quoted: undefined });
-      if (sent) return this.track(sent);
-    } catch (error) {
-      this.logger.warn('tagall (carte refusée, repli) :', error.message);
-    }
     if (image) {
       try {
         const sent = await sock.sendMessage(chat, { image, mimetype: 'image/jpeg', caption: text, mentions });

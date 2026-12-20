@@ -15,11 +15,13 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 - **294 commandes** rangées en 13 blocs (dont **Audio** : 21 effets ffmpeg, **Converter** : 29
   conversions stickers/images, **Logo** : 41 logos à partir d'un texte) — toutes visibles dans `.menu`.
 - **Menu photo** : `.menu` envoie l'image `assets/menu.jpg` avec le menu en légende ; `.menu2`
-  (alias `book`, `livre`) affiche le même menu **en pages de livre** : une page par bloc, la photo
-  du bot, et sur chaque page les boutons `◀️` `▶️` `📍 PING` `📢 CHANNEL` `🌐 CONNECT` (le clic
-  remplace la légende du message, la photo et les boutons restent).
-- **`.tagall`** : carte avec la photo du bot et la liste encadrée des membres (`│☇ @numéro · Nom`),
-  tous mentionnés — accessible à tous les membres du groupe.
+  (alias `book`, `livre`) affiche le même menu **en carrousel** : jusqu'à 10 cartes (une par
+  bloc, la photo du bot en en-tête) que l'on **fait glisser de gauche à droite** avec le doigt.
+  Chaque carte a `📍 PING`, `📢 CHANNEL` et `🌐 CONNECT` ; aucun bouton pour tourner les pages.
+  Au-delà de 10 blocs, les derniers (Personal · Game · Adver · Compliment) sont regroupés dans
+  la 10e carte.
+- **`.tagall`** : photo du bot + légende encadrée (`╭──✿` / `│ ✦ TAG ALL ✦` / `╰──✿`, puis
+  `❖ message`, `❖ 1. @numéro`, … et `🍃`), tous les membres mentionnés — accessible à tous.
 - **Jumelage par code** : un site web intégré (`/`) permet de saisir un numéro, de recevoir un
   code à 8 caractères et de suivre l'état de sa propre tentative en direct. Le site est
   volontairement minimal : il n'affiche ni liste d'appareils, ni numéro, ni informations sur
@@ -68,7 +70,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 | Commande | Rôle |
 | --- | --- |
 | `.menu` | Affiche le menu principal (photo + légende + boutons `🌐 CONNECT` et `👨‍💻 DEV`). Alias : `start`, `aide` |
-| `.menu2` | Menu en pages de livre : une page par bloc, photo du bot, boutons `◀️` `▶️` `📍 PING` `📢 CHANNEL` `🌐 CONNECT`. Alias : `book`, `livre` |
+| `.menu2` | Menu en carrousel : cartes à faire glisser de gauche à droite (photo du bot, commandes encadrées), boutons `📍 PING` `📢 CHANNEL` `🌐 CONNECT`. Alias : `book`, `livre` |
 
 ### 🅾️ OWNER MENU — 6 commandes (propriétaire)
 
@@ -86,7 +88,7 @@ Le menu s'adapte : `> ▸ Owner : natsu`, `Runtime`, `Version : 2.0`.
 | Commande | Rôle | Qui ? |
 | --- | --- | --- |
 | `.groupmenu` | Affiche le sous-menu GROUP | tous |
-| `.tagall [message]` | Carte photo du bot + membres encadrés, tous mentionnés | tous |
+| `.tagall [message]` | Photo du bot + légende `✦ TAG ALL ✦`, `❖ 1. @membre`… `🍃`, tous mentionnés | tous |
 | `.kick @membre` | Expulse un membre (mention, réponse ou numéro) | admin + bot admin |
 | `.add <numéro>` | Ajoute un numéro au groupe | admin + bot admin |
 | `.promote @membre` | Promeut administrateur | admin + bot admin |
@@ -400,21 +402,24 @@ publique YouTube en repli) avant d'interroger davidcyril.
 - `.antilink` ne supprime les liens que si le bot est administrateur du groupe.
 - `data/` n'est pas versionné : ne commit jamais ta session WhatsApp.
 
-## Nouveautés (v2.0 — menu livre, tagall carte, permissions, stabilité)
+## Nouveautés (v2.0 — menu carrousel, tagall façon capture, permissions, stabilité)
 
-- **`.menu2`** (`book`, `livre`) : le menu devient un livre. Chaque page = un bloc (page 1 SYSTEM,
-  page 2 PRIVACY, …, jusqu'à la 13e), avec l'en-tête Mob-X-Ultra, la photo `assets/menu.jpg` et
-  l'encadrement `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯` du menu simple. Boutons sur chaque page :
-  `◀️` `▶️` (défilement circulaire, `quick_reply` ids `menu2:prev` / `menu2:next`), `📍 PING`,
-  `📢 CHANNEL` (chaîne WhatsApp) et `🌐 CONNECT` (site de jumelage). Un clic sur `◀️`/`▶️` remplace
-  la légende du message courant (édition) ; si WhatsApp refuse, la page suivante part dans un
-  nouveau message interactif (photo + boutons), puis en texte simple.
+- **`.menu2`** (`book`, `livre`) : le menu est envoyé en **carrousel** interactif (un seul
+  message, `carouselMessage`). On fait glisser les cartes **manuellement de gauche à droite**
+  pour voir les commandes — aucun bouton `◀️`/`▶️`. Chaque carte = un bloc (page 1 SYSTEM,
+  page 2 PRIVACY, …, en-tête Mob-X-Ultra, encadrement `╭──⫷⫸ TITRE ⫷⫸──╮ … ╰────────────────╯`
+  du menu simple) avec la photo `assets/menu.jpg` en en-tête et les boutons `📍 PING`,
+  `📢 CHANNEL` (chaîne WhatsApp) et `🌐 CONNECT` (site de jumelage). WhatsApp limite le
+  carrousel à 10 cartes : les 9 premiers blocs ont leur carte, et les blocs Personal, Game,
+  Adver et Compliment sont réunis sur la 10e carte (`Page : 10-13/13`, toutes leurs commandes
+  restent affichées). Si WhatsApp refuse le carrousel, repli sur `.menu`.
 - **`.menu`** : un seul message, photo + menu complet + boutons `🌐 CONNECT` et `👨‍💻 DEV`
   (`DEV_WHATSAPP_URL`, défaut `https://wa.me/242053323191`).
 - **Modules visibles** : `AUDIO` (21), `CONVERTER` (29) et `LOGO` (41) sont enregistrés dans le
   registre (294 commandes au total) et apparaissent dans `.menu` comme dans `.menu2`.
-- **`.tagall`** : carte interactive avec la photo du bot, l'en-tête Mob-X-Ultra, le message et la
-  liste encadrée `╭──⫷⫸ 𝗠𝗲𝗺𝗯𝗿𝗲𝘀 ⫷⫸──╮` / `│☇ @numéro · Nom` ; tous les membres sont mentionnés.
+- **`.tagall`** : photo du bot (`assets/menu.jpg`) avec en légende le modèle de la capture :
+  `╭──────────────✿` / `│ ✦ TAG ALL ✦` / `│` / `╰──────────────✿`, puis `   ❖ <message>`,
+  `   ❖`, `   ❖ 1. @membre`, `   ❖ 2. @membre`… et `   🍃` à la fin ; tous les membres sont mentionnés.
 - **Permissions de groupe** : `.tagall`, `.del`, `.grouplink`, `.purge`, `.groupstatus` (lecture)
   et les interrupteurs fonctionnent sans être admin ; les commandes réellement administrateur
   répondent « ✗ First Ask Access Admin » (fr : « ✗ Demande d'abord l'accès admin »). Le

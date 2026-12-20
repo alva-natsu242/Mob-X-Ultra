@@ -871,43 +871,59 @@ async function main() {
     bot.sock.sendMessage = realSend;
     assert(fs.existsSync(path.join(config.assetsDir, 'menu.jpg')), 'photo du bot (assets/menu.jpg) présente pour .menu2 et .tagall');
 
-    // ── .menu2 : page 1 = SYSTEM, photo + 5 boutons ──
+    // ── .menu2 : carrousel de pages (glissement manuel, aucun bouton ◀️/▶️) ──
+    const relayed = [];
+    const relayTo = async (jid, message, options) => {
+      relayed.push({ jid, message, options });
+      return options?.messageId || 'RELAYED';
+    };
+    bot.sock.relayMessage = relayTo;
+    bot.sock.waUploadToServer = async () => ({});
+    const bLib = require('../src/baileys').lib;
+    const realPrepare = bLib.prepareWAMessageMedia;
+    bLib.prepareWAMessageMedia = async () => ({ imageMessage: { mimetype: 'image/jpeg', fileLength: 1234 } });
     sent.length = 0;
     await bot.handleMessage(
-      {
-        key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK1' },
-        message: { conversation: '.menu2' },
-      },
+      { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK1' }, message: { conversation: '.menu2' } },
       { selfChat: true },
     );
-    const bookMsg = sent[0]?.content?.interactiveMessage;
-    const bookTitle = bookMsg?.title || '';
-    const bookBtns = (bookMsg?.buttons || []).map((b) => ({ name: b.name, ...JSON.parse(b.buttonParamsJson) }));
-    const bookBtn = (label) => bookBtns.find((b) => b.display_text === label);
+    bLib.prepareWAMessageMedia = realPrepare;
+    const carousel = relayed[0]?.message?.interactiveMessage;
+    const cards = carousel?.carouselMessage?.cards || [];
+    const cardsText = cards.map((c) => c.body?.text || '');
+    const firstCard = cards[0] || {};
+    const cardButtons = (firstCard.nativeFlowMessage?.buttons || []).slice();
     assert(
-      sent.length === 1 &&
-        Boolean(bookMsg) &&
-        Buffer.isBuffer(bookMsg.image) &&
-        bookMsg.image.equals(fs.readFileSync(path.join(config.assetsDir, 'menu.jpg'))) &&
-        /M O B - X - U L T R A/.test(bookTitle) &&
-        /Page : 1\/\d+ — 𝗦𝘆𝘀𝘁𝗲𝗺/.test(bookTitle) &&
-        /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(bookTitle) &&
-        /│☇ \.ping/.test(bookTitle) &&
-        bookTitle.trimEnd().endsWith('╰────────────────╯'),
-      '.menu2 : un message par page — photo du bot + bloc SYSTEM encadré comme le menu simple',
+      relayed.length === 1 &&
+        sent.length === 0 &&
+        Boolean(carousel) &&
+        cards.length === 10 &&
+        carousel.carouselMessage?.messageVersion === 1 &&
+        firstCard.header?.hasMediaAttachment === true &&
+        firstCard.header?.imageMessage?.mimetype === 'image/jpeg' &&
+        cards.every((c) => c.header?.imageMessage?.mimetype === 'image/jpeg') &&
+        /Glisse de gauche à droite/.test(carousel.body?.text || '') &&
+        /M O B - X - U L T R A/.test(cardsText[0]) &&
+        /Page : 1\/13 — 𝗦𝘆𝘀𝘁𝗲𝗺/.test(cardsText[0]) &&
+        /╭──⫷⫸ 𝗦𝘆𝘀𝘁𝗲𝗺 ⫷⫸──╮/.test(cardsText[0]) &&
+        cardsText[0].trimEnd().endsWith('╰────────────────╯'),
+      '.menu2 : carrousel interactif envoyé (1 seul message) — 10 cartes, photo du bot en en-tête, page 1 SYSTEM encadrée',
     );
     assert(
-      bookBtns.length === 5 &&
-        bookBtn('◀️')?.name === 'quick_reply' && bookBtn('◀️')?.id === 'menu2:prev' &&
-        bookBtn('▶️')?.name === 'quick_reply' && bookBtn('▶️')?.id === 'menu2:next' &&
-        bookBtn('📍 PING')?.name === 'quick_reply' && bookBtn('📍 PING')?.id === 'menu2:ping' &&
-        bookBtn('📢 CHANNEL')?.name === 'cta_url' && bookBtn('📢 CHANNEL')?.url === config.waChannelUrl &&
-        bookBtn('🌐 CONNECT')?.name === 'cta_url' && bookBtn('🌐 CONNECT')?.url === config.pairUrl,
-      '.menu2 : boutons ◀️ ▶️ 📍 PING (quick_reply) + 📢 CHANNEL et 🌐 CONNECT (liens)',
+      cardButtons.length === 3 &&
+        cardButtons.some((b) => b.name === 'quick_reply' && JSON.parse(b.buttonParamsJson).id === 'menu2:ping') &&
+        cardButtons.some((b) => b.name === 'cta_url' && JSON.parse(b.buttonParamsJson).url === config.waChannelUrl) &&
+        cardButtons.some((b) => b.name === 'cta_url' && JSON.parse(b.buttonParamsJson).url === config.pairUrl) &&
+        !cardButtons.some((b) => /[◀▶]/.test(JSON.parse(b.buttonParamsJson).display_text || '')) &&
+        cards.every((c) => (c.nativeFlowMessage?.buttons || []).length === 3 && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:next') && !JSON.stringify(c.nativeFlowMessage?.buttons || []).includes('menu2:prev')),
+      '.menu2 : chaque carte a 📍 PING, 📢 CHANNEL, 🌐 CONNECT — aucun bouton ◀️/▶️ (glissement manuel)',
     );
-    assert(!/https?:\/\//i.test(bookTitle) && !/https?:\/\//i.test(bookMsg?.footer || ''), '.menu2 : aucune URL visible dans la page ni dans le pied');
+    assert(
+      !/https?:\/\//i.test(cardsText.join('\n')) && !/https?:\/\//i.test(carousel?.footer?.text || '') && !/https?:\/\//i.test(carousel?.body?.text || ''),
+      '.menu2 : aucune URL visible dans le carrousel (liens seulement dans les boutons)',
+    );
 
-    // Toutes les pages : une page par bloc, toutes les commandes, dont AUDIO / CONVERTER / LOGO.
+    // Une page par bloc (13 pages) ; au-delà de 10 cartes, les derniers blocs sont regroupés.
     const pages = bot.bookPages();
     const pageIndex = (key) => pages.findIndex((pg) => pg.key === key);
     assert(
@@ -916,86 +932,56 @@ async function main() {
         ['audio', 'converter', 'logo'].every((k) => pageIndex(k) > 0 && pages[pageIndex(k)].title === registry.CATEGORIES[k].title && pages[pageIndex(k)].text.includes('╭──⫷⫸ ' + registry.CATEGORIES[k].title + ' ⫷⫸──╮')),
       '.menu2 : une page par bloc dans l\'ordre, dont AUDIO, CONVERTER et LOGO (avec leurs commandes)',
     );
-    const allBook = pages.map((pg) => pg.text).join('\n');
-    const absentBook = registry.list().filter((cmd) => !allBook.includes(`│☇ .${cmd.menuLabel || cmd.name}`)).map((cmd) => cmd.name);
-    assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent sur les pages', absentBook.slice(0, 8).join(', '));
+    const allCards = cardsText.join('\n');
+    const absentBook = registry.list().filter((cmd) => !allCards.includes(`│☇ .${cmd.menuLabel || cmd.name}`)).map((cmd) => cmd.name);
+    assert(absentBook.length === 0, '.menu2 : toutes les commandes figurent dans le carrousel', absentBook.slice(0, 8).join(', '));
+    assert(
+      cardsText[1].includes('𝗣𝗿𝗶𝘃𝗮𝗰𝘆') && cardsText[2].includes('𝗖𝗵𝗮𝘁') && cardsText[3].includes('𝗠𝗲𝗱𝗶𝗮') &&
+        cardsText[4].includes('𝗔𝘂𝗱𝗶𝗼') && cardsText[5].includes('𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿') && cardsText[6].includes('𝗟𝗼𝗴𝗼') &&
+        cardsText[7].includes('𝗚𝗿𝗼𝘂𝗽') && cardsText[8].includes('AI') &&
+        /Page : 10-13\/13/.test(cardsText[9]) && cardsText[9].includes('𝗣𝗲𝗿𝘀𝗼𝗻𝗮𝗹') && cardsText[9].includes('𝗚𝗮𝗺𝗲') && cardsText[9].includes('𝗔𝗱𝘃𝗲𝗿') && cardsText[9].includes('𝗖𝗼𝗺𝗽𝗹𝗶𝗺𝗲𝗻𝘁'),
+      '.menu2 : cartes 1..9 = SYSTEM → AI, carte 10 = Personal · Game · Adver · Compliment (limite de 10 cartes WhatsApp)',
+    );
     const menuBodyNow = registry.getMainMenu(ctx);
     assert(['𝗔𝘂𝗱𝗶𝗼', '𝗖𝗼𝗻𝘃𝗲𝗿𝘁𝗲𝗿', '𝗟𝗼𝗴𝗼'].every((t) => menuBodyNow.includes(`╭──⫷⫸ ${t} ⫷⫸──╮`)), '.menu : les nouveaux modules AUDIO, CONVERTER et LOGO sont visibles');
 
-    // Clic sur ▶️ : la page suivante (PRIVACY) remplace la légende du message courant.
-    const bookResult = sent[0].result;
-    const btnMessage = (id, label) => ({
+    // Clic sur 📍 PING : réponse Pong. Les anciens ids ◀️/▶️ ne font plus rien.
+    sent.length = 0;
+    const clickMsg = (id, label) => ({
       key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: `BTN-${id}`, participant: '242060000001@s.whatsapp.net' },
       message: {
         interactiveResponseMessage: {
           body: { text: label },
           nativeFlowResponseMessage: { name: 'menu_click', paramsJson: JSON.stringify({ id }) },
-          contextInfo: { stanzaId: bookResult.key.id, participant: '242060000001@s.whatsapp.net' },
         },
       },
     });
-    sent.length = 0;
-    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:next', '▶️')] });
-    const editReq = sent.find((m) => m.content.edit);
-    const wantPrivacy = pages[pageIndex('privacy')];
-    assert(
-      sent.length === 1 &&
-        Boolean(editReq) &&
-        editReq.content.edit.id === bookResult.key.id &&
-        editReq.content.edit.remoteJid === '242060000001@s.whatsapp.net' &&
-        editReq.content.text === wantPrivacy.text,
-      '.menu2 : clic ▶️ → page suivante (PRIVACY) par édition de la légende (même message)',
-    );
-
-    // Clic sur ◀️ : retour à la page 1 (SYSTEM), puis ◀️ encore → dernière page (défilement circulaire).
-    sent.length = 0;
-    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:prev', '◀️')] });
-    const prevEdit = sent.find((m) => m.content.edit);
-    assert(
-      sent.length === 1 && Boolean(prevEdit) && prevEdit.content.text === pages[0].text,
-      '.menu2 : clic ◀️ depuis la page 2 → page 1 (SYSTEM)',
-    );
-    sent.length = 0;
-    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:prev', '◀️')] });
-    const wrapEdit = sent.find((m) => m.content.edit);
-    assert(
-      sent.length === 1 && Boolean(wrapEdit) && wrapEdit.content.text === pages[pages.length - 1].text,
-      '.menu2 : clic ◀️ depuis la page 1 → dernière page (défilement circulaire)',
-    );
-
-    // Clic sur 📍 PING : réponse Pong.
-    sent.length = 0;
-    await bot.onMessagesUpsert({
-      type: 'notify',
-      messages: [
-        {
-          key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BTN-PING', participant: '242060000001@s.whatsapp.net' },
-          message: {
-            interactiveResponseMessage: {
-              body: { text: '📍 PING' },
-              nativeFlowResponseMessage: { name: 'menu_click', paramsJson: JSON.stringify({ id: 'menu2:ping' }) },
-            },
-          },
-        },
-      ],
-    });
+    await bot.onMessagesUpsert({ type: 'notify', messages: [clickMsg('menu2:ping', '📍 PING')] });
     const pingReply = sent.map((m) => m.content.text || '').join('\n');
-    assert(sent.length === 1 && /Pong/.test(pingReply) && !/menu2:/.test(pingReply), '.menu2 : clic 📍 PING → réponse Pong');
-
-    // Repli : si l'édition de légende est refusée, la page part dans un nouveau message interactif.
+    assert(sent.length === 1 && /Pong/.test(pingReply), '.menu2 : clic 📍 PING → réponse Pong');
     sent.length = 0;
-    bot.sock.sendMessage = async (jid, content, options) => {
-      if (content.edit) throw new Error('édition refusée');
-      return realSend(jid, content, options);
-    };
-    await bot.onMessagesUpsert({ type: 'notify', messages: [btnMessage('menu2:next', '▶️')] });
-    bot.sock.sendMessage = realSend;
+    await bot.onMessagesUpsert({ type: 'notify', messages: [clickMsg('menu2:next', '▶️')] });
     assert(
-      sent.length === 1 && Boolean(sent[0].content.interactiveMessage) && /Page : \d+\/\d+/.test(sent[0].content.interactiveMessage.title || ''),
-      '.menu2 : édition refusée → nouvelle page envoyée (photo + boutons)',
+      sent.length === 0 && (await bot.onButtonReply({ key: { remoteJid: '242060000001@s.whatsapp.net' } }, { id: 'menu2:prev' })) === false,
+      '.menu2 : plus aucun changement de page par bouton (◀️ ▶️ ignorés)',
     );
 
-    // ── .tagall : carte photo + membres encadrés et mentionnés (même non-admin) ──
+    // Repli : si WhatsApp refuse le carrousel, le menu simple part (photo + CONNECT / DEV).
+    relayed.length = 0;
+    sent.length = 0;
+    bot.sock.relayMessage = async () => { throw new Error('carrousel refusé'); };
+    await bot.handleMessage(
+      { key: { remoteJid: '242060000001@s.whatsapp.net', fromMe: true, id: 'BAE5BOOK2' }, message: { conversation: '.menu2' } },
+      { selfChat: true },
+    );
+    const fallbackMenu = sent[0]?.content?.interactiveMessage;
+    assert(
+      sent.length === 1 && Boolean(fallbackMenu) && /M O B - X - U L T R A/.test(fallbackMenu.title || '') && fallbackMenu.buttons?.length === 2,
+      '.menu2 : carrousel refusé → repli sur le menu simple (photo + boutons 🌐 CONNECT et 👨‍💻 DEV)',
+    );
+    bot.sock.relayMessage = relayTo;
+
+    // ── .tagall : photo du bot + légende encadrée (modèle de la capture) ──
     const groupJid = '120363000000222222@g.us';
     const adminJid = '242060000002@s.whatsapp.net';
     const memberJid = '242060000003@s.whatsapp.net';
@@ -1024,22 +1010,20 @@ async function main() {
 
     sent.length = 0;
     await bot.handleMessage(groupMsg('BAE5TAGALL', memberJid, '.tagall Alerte générale'));
-    const tagCard = sent[0]?.content?.interactiveMessage;
-    const tagText = tagCard?.title || '';
-    const tagMentions = tagCard?.contextInfo?.mentionedJid || [];
+    const tagMsg = sent[0]?.content || {};
+    const tagText = tagMsg.caption || '';
     assert(
       sent.length === 1 &&
-        Boolean(tagCard) &&
-        Buffer.isBuffer(tagCard.image) &&
-        /M O B - X - U L T R A/.test(tagText) &&
-        /Alerte générale/.test(tagText) &&
-        /╭──⫷⫸ 𝗠𝗲𝗺𝗯𝗿𝗲𝘀 ⫷⫸──╮/.test(tagText) &&
-        /│☇ @242060000002/.test(tagText) && /│☇ @242060000003/.test(tagText) && /│☇ @242060000004/.test(tagText) &&
-        tagText.trimEnd().endsWith('╰────────────────╯') &&
-        [adminJid, memberJid, otherJid].every((j) => tagMentions.includes(j)),
-      '.tagall : carte photo du bot + membres encadrés (│☇ @numéro) et tous mentionnés, même par un non-admin',
+        Boolean(tagMsg.image) &&
+        Buffer.isBuffer(tagMsg.image) &&
+        /╭──────────────✿\n│ ✦ TAG ALL ✦\n│\n╰──────────────✿/.test(tagText) &&
+        /❖ Alerte générale/.test(tagText) &&
+        /❖ 1\. @242060000002/.test(tagText) && /❖ 2\. @242060000003/.test(tagText) && /❖ 3\. @242060000004/.test(tagText) &&
+        tagText.trimEnd().endsWith('🍃') &&
+        [adminJid, memberJid, otherJid].every((j) => (tagMsg.mentions || []).includes(j)),
+      '.tagall : photo du bot + légende (╭──✿ ✦ TAG ALL ✦ ╰──✿ / ❖ 1. @membre / 🍃), tous mentionnés, même par un non-admin',
     );
-    assert(sent[0].jid === groupJid, '.tagall : carte envoyée dans le groupe');
+    assert(sent[0].jid === groupJid, '.tagall : envoyé dans le groupe');
 
     // ── permissions de groupe ──
     // 1) non-admin sur une commande admin (.kick) → « ✗ First Ask Access Admin » (en) / traduction (fr).

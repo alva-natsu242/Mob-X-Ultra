@@ -26,7 +26,7 @@ module.exports = [
     name: 'menu2',
     emoji: '📖',
     category: 'system',
-    desc: 'Menu en pages (livre) : une page par bloc de commandes, à feuilleter avec ◀️ ▶️',
+    desc: 'Menu en carrousel : une page par bloc, à faire glisser de gauche à droite',
     usage: 'menu2',
     aliases: ['book', 'livre'],
     run: async (ctx) => ctx.bot.sendBookMenu(ctx, 0),
