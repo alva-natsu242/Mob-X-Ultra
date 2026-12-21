@@ -71,7 +71,7 @@ module.exports = [
       const lines = [
         '🛠️ *DEBUG MOB-X-ULTRA*',
         `▸ Version : ${bot.version}`,
-        `▸ Baileys : baileys-2026@${ctx.lib.packageVersion || '?'}`,
+        `▸ Baileys : @whiskeysockets/baileys@${ctx.lib.packageVersion || '?'}`,
         `▸ Node : ${process.version}`,
         `▸ Connecté : ${bot.connected ? 'oui' : 'non'}`,
         `▸ Jumelage : ${bot.pair.state}${bot.pair.code ? ` (${bot.pair.code})` : ''}`,

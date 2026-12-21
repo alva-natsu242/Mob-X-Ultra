@@ -413,7 +413,7 @@ src/
   logger.js               journaux console + mémoire (lus par .logs)
   store.js                petits fichiers JSON dans data/ (écriture atomique)
   utils.js                formatage, calculatrice, vCard, texte, cibles, identités PN/LID
-  baileys.js              chargement unique de Baileys (alias baileys-2026)
+  baileys.js              chargement unique de Baileys (@whiskeysockets/baileys 7.x)
   menu.js                 menus texte (principal + catégories) et message de bienvenue
   sessions.js             SessionManager : jusqu'à 100 sessions, jumelage, migration, actions
   telegram.js             jumelage par Telegram (API Bot, long polling, /pair)
@@ -459,9 +459,12 @@ publique YouTube en repli) avant d'interroger davidcyril.
 
 ## Notes techniques
 
-- Baileys est installé via l'alias npm `"@whiskeysockets/baileys": "npm:baileys-2026@^1.3.0"` ;
-  le code importe `@whiskeysockets/baileys`. `sharp` est épinglé en `^0.32.2` pour rester
-  compatible avec cette version (et pour les stickers / conversions d'images).
+- Baileys est le paquet officiel `"@whiskeysockets/baileys": "^7.2.4"` (publié en ESM,
+  chargé par `require()` : Node >= 22.12 requis, voir `engines.node`). L'ancien alias
+  `npm:baileys-2026@^1.3.0` a été retiré de npm ; `src/baileys.js` fournit les petits
+  utilitaires « vue unique » qu'il exposait en plus (`isViewOnceMessage`,
+  `getViewOnceMedia`, `unwrapMessageContent`). `sharp` est épinglé en `^0.32.2` pour
+  rester compatible (et pour les stickers / conversions d'images).
 - Le jumelage se fait uniquement par code (pas de QR). Plusieurs sessions tournent en
   parallèle (une par numéro lié, dossier `data/sessions/<numéro>/`, 100 max par défaut).
 - `.menu` fonctionne aussi depuis le chat perso du propriétaire (« Message à moi-même ») et
