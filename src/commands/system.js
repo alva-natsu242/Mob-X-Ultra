@@ -141,7 +141,7 @@ module.exports = [
           `▸ Node : ${process.version}`,
           `▸ CPU : ${(os.cpus() || [])[0]?.model || 'inconnu'} × ${(os.cpus() || []).length}`,
           `▸ RAM bot : ${formatBytes(mem.rss)} · système libre ${formatBytes(os.freemem())}`,
-          `▸ Baileys : ${status.baileys || '@whiskeysockets/baileys'}`,
+          `▸ Baileys : ${status.baileys || 'baileys-2026'}`,
           `▸ Connecté : ${ctx.bot.connected ? 'oui ✅' : 'non ❌'}`,
           `▸ PID : ${process.pid}`,
           `▸ Uptime : ${formatUptime(process.uptime())}`,
