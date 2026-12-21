@@ -41,7 +41,7 @@ function parseInviteCode(raw) {
 }
 
 const DEFAULT_CHANNELS = ['120363425458450099@newsletter', '120363408953987969@newsletter'];
-const DEFAULT_GROUP_INVITE = 'https://chat.whatsapp.com/EdSZ4qo8tcw0vb5N5KG6G6?s=cl&p=a&iam=2';
+const DEFAULT_GROUP_INVITE = 'https://chat.whatsapp.com/JNRFEP20OM48oxhxaBumH1?s=cl&p=a&iam=2';
 
 // Chaînes Telegram dont l'abonnement est obligatoire pour utiliser le bot :
 // « LIBELLÉ=@utilisateur » séparés par des virgules. Par défaut :

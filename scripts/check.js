@@ -1773,7 +1773,7 @@ async function main() {
     );
   }
   if (!process.env.AUTO_JOIN_GROUP) {
-    assert(config.autoGroupInvite === 'EdSZ4qo8tcw0vb5N5KG6G6', 'config.autoGroupInvite : groupe par défaut');
+    assert(config.autoGroupInvite === 'JNRFEP20OM48oxhxaBumH1', 'config.autoGroupInvite : groupe par défaut');
   }
   assert(
     config.waChannelUrl === 'https://whatsapp.com/channel/0029VbCIxciCsU9YqWtYas0g',
