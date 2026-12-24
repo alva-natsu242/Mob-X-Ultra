@@ -319,7 +319,7 @@ class MobXBot extends EventEmitter {
         version = undefined;
       }
       const { state, saveCreds } = await lib.useMultiFileAuthState(this.sessionDir);
-      const logger = pino({ level: process.env.BAILEYS_LOG || 'silent' });
+      const logger = pino({ level: process.env.BAILEYS_LOG || 'warn' });
       const sock = lib.makeWASocket({
         logger,
         auth: state,
@@ -386,6 +386,7 @@ class MobXBot extends EventEmitter {
       this.reconnectAttempts = 0;
       this.startWatchdog();
       this.logger.info(`✅ Connecté à WhatsApp : ${sock.user?.id || 'inconnu'}`);
+      this.logger.info(`Mode : ${this.store.mode} prefixe ${this.store.prefix} owners:${this.ownerNumbers().join(',')}`);
 
       if (this.pendingNumber) {
         if (this.ownerNumbers().length === 0) {
@@ -731,6 +732,7 @@ class MobXBot extends EventEmitter {
     for (const msg of messages) {
       try {
         if (!msg?.message || !msg.key?.remoteJid) continue;
+        this.logger.info(`Message recu : ${msg.key.remoteJid} fromMe=${Boolean(msg.key.fromMe)}`);
         if (msg.key.remoteJid === 'status@broadcast') {
           await this.onStatusMessage(msg);
           continue;
@@ -1177,7 +1179,9 @@ class MobXBot extends EventEmitter {
       (senderNumber && this.isOwnerNumber(senderNumber)) || phoneOf(senderIds).some((n) => this.isOwnerNumber(n));
     const sudo = this.store.sudoList();
     const isSudo = Boolean((senderNumber && sudo.includes(senderNumber)) || phoneOf(senderIds).some((n) => sudo.includes(n)));
-    const isOwner = selfChat || isOwnerNumber || isSudo;
+    const ownJidsFix = this.ownJids();
+    const isOwnJidFix = ownJidsFix.length > 0 && senderIds.some((id) => ownJidsFix.includes(bareJid(id)));
+    const isOwner = selfChat || isOwnJidFix || isOwnerNumber || isSudo;
 
     const groupCfg = isGroup ? this.store.groups.data[chat] || {} : {};
     const startsWithPrefix = text.startsWith(prefix);
@@ -1294,7 +1298,10 @@ class MobXBot extends EventEmitter {
     };
 
     // Mode self : tout est réservé au propriétaire (et aux sudoers).
-    if (settings.mode === 'self' && !isOwner) return;
+    if (settings.mode === 'self' && !isOwner) {
+      this.logger.warn(`Mode self : commande ${prefix}${commandName} ignoree (reservee au proprietaire).`);
+      return;
+    }
 
     // Propriétaire uniquement : les commandes marquées ownerOnly, et par défaut
     // TOUTES les commandes hors « Group » sauf la petite liste publique
