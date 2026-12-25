@@ -529,6 +529,19 @@ function createServer({ manager, logger, accounts, mailer }) {
         return await handleStatus(req, res, url);
       }
 
+      // Vérification dentsu_cek : le numéro n'a pas besoin d'être lié au bot.
+      if (pathname === '/api/check') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          return sendJson(res, 405, { ok: false, error: 'Méthode non autorisée.' });
+        }
+        try {
+          const result = await manager.checkNumber(url.searchParams.get('number'));
+          return sendJson(res, 200, { ok: true, number: result.number, exists: result.exists, registered: result.exists });
+        } catch (error) {
+          return sendJson(res, error.status || 503, { ok: false, error: error.message });
+        }
+      }
+
       if (pathname.startsWith('/api/')) {
         return await handleApi(req, res, url);
       }

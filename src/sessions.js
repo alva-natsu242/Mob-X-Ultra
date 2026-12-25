@@ -430,6 +430,39 @@ class SessionManager {
     return count;
   }
 
+  /*
+   * Vérification dentsu_cek (check ban) — via UN appareil bot connecté :
+   * `onWhatsApp` (Baileys) demande à WhatsApp lui-même si le numéro existe
+   * sur le réseau. Un numéro banni/non enregistré revient `exists: false`,
+   * un numéro actif revient `exists: true`. Le numéro vérifié n'a PAS besoin
+   * d'être lié au bot : seule la session qui interroge doit être connectée.
+   * Si aucun appareil n'est connecté, on le dit proprement (le client
+   * dentsu_cek retombe alors sur son test wa.me, qui marche sans bot).
+   */
+  async checkNumber(rawNumber) {
+    const number = cleanNumber(rawNumber);
+    if (!number || number.length < 6 || number.length > 15) {
+      throw httpError('Numéro invalide : 6 à 15 chiffres, indicatif pays inclus.', 400);
+    }
+    const sessions = this.connectedSessions();
+    if (!sessions.length) {
+      throw httpError('Aucun appareil connecté pour vérifier.', 503);
+    }
+    const jid = `${number}@s.whatsapp.net`;
+    for (const session of sessions) {
+      try {
+        const res = await session.sock.onWhatsApp(jid);
+        const hit = Array.isArray(res) ? res.find((r) => r && r.jid && String(r.jid).startsWith(number)) || res[0] : null;
+        if (hit && typeof hit.exists === 'boolean') {
+          return { number, exists: hit.exists, source: 'bot' };
+        }
+      } catch (error) {
+        this.logger.warn('checkNumber onWhatsApp :', error.message);
+      }
+    }
+    throw httpError('Vérification impossible pour le moment.', 502);
+  }
+
   connectedSessions() {
     return [...this.sessions.values()].filter((session) => session.connected && session.sock);
   }
