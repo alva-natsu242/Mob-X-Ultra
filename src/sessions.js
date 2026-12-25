@@ -456,6 +456,13 @@ class SessionManager {
         if (hit && typeof hit.exists === 'boolean') {
           return { number, exists: hit.exists, source: 'bot' };
         }
+        // Réponse vide = WhatsApp dit « ce numéro n'existe pas » (banni ou jamais
+        // enregistré) : Baileys renvoie un tableau vide plutôt qu'un exists:false.
+        if (Array.isArray(res) && res.length === 0) {
+          return { number, exists: false, source: 'bot' };
+        }
+        // Forme inattendue : on journalise la forme réelle pour la prochaine fois.
+        this.logger.warn(`checkNumber : forme inattendue pour +${number} :`, JSON.stringify(res).slice(0, 200));
       } catch (error) {
         this.logger.warn('checkNumber onWhatsApp :', error.message);
       }
