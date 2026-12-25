@@ -1162,11 +1162,6 @@
         headers: { accept: 'application/json' },
         cache: 'no-store',
       });
-      if (res.status === 401) {
-        user = null;
-        showGate();
-        return;
-      }
       if (res.ok) {
         const data = await res.json();
         if (data && data.ok) {
@@ -1212,12 +1207,6 @@
         body: JSON.stringify({ number }),
       });
       const data = await readJson(res);
-      if (res.status === 401) {
-        setBusy(false);
-        user = null;
-        showGate(t('login.required'));
-        return;
-      }
       if (!res.ok || !data || !data.ok) {
         failPair(data ? serverError(data.error) : res.status >= 500 || res.status === 404 ? t('err.server') : '');
         setBusy(false);
@@ -1417,6 +1406,9 @@
     } catch {
       authChecked = true;
     }
+    // Jumelage public : sans compte on entre directement dans l'app
+    // (les anciens liens ?reset= restent gérés par la porte ci-dessous).
+    if (!resetParam) { showApp(null); if (verifyMessage) toast(verifyMessage); return; }
     showGate();
     if (resetParam) {
       // Lien « choisir un nouveau mot de passe » : panneau dédié de la carte.

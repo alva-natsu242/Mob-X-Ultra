@@ -17,12 +17,12 @@
  *   GET  /api/status[?attempt=<id>]        état de LA tentative de jumelage du visiteur (connecté)
  *   POST /api/pair            { number }   demande un code pour ce numéro (connecté)
  *
- * Tout le contenu du site est derrière la connexion : sans cookie valide,
- * /api/status et /api/pair répondent 401. Une tentative de jumelage
- * n'appartient qu'au compte qui l'a demandée : /api/status ne la renvoie
- * qu'à ce compte. Une fois connecté, /api/status n'expose ni la liste des
- * appareils liés, ni le nombre de sessions, ni aucun numéro. Les actions
- * d'administration (redémarrage, déconnexion) passent par WhatsApp
+ * Jumelage PUBLIC (sans compte) : /api/pair et /api/status ne demandent plus
+ * de connexion. La sécurité repose sur l'identifiant de tentative (aléatoire,
+ * connu du seul demandeur) + limitation par IP. /api/status n'expose ni la
+ * liste des appareils liés, ni le nombre de sessions, ni aucun numéro. Les
+ * comptes restent possibles (anciens cookies encore acceptés) mais ne sont
+ * plus requis. Les actions d'administration passent par WhatsApp
  * (.restart, .logout) ou Telegram, jamais par le site.
  *
  * E-mails (bienvenue, vérification, mot de passe oublié) : voir src/mailer.js
@@ -424,14 +424,31 @@ function createServer({ manager, logger, accounts, mailer }) {
       return sendJson(res, 200, { ok: true });
     }
 
-    // ── Tout le reste de l'API exige une connexion valide ────────────────────
-    const user = currentUser(req);
-    if (!user) {
-      return sendJson(res, 401, { ok: false, code: 'auth', error: 'Connexion requise.' });
+    // ── API publique : jumelage sans compte (dentsu_cek PAIR BOT) ───────────
+    // Un compte connecté est accepté s'il existe (propriétaire historique),
+    // mais il n'est plus requis : l'identifiant de tentative fait office de
+    // clé. Anti-abus : limitation des demandes de code par IP.
+    const user = currentUser(req) || null;
+    const pairAttempts = (() => {
+      if (!global.__mxPairAttempts) global.__mxPairAttempts = new Map();
+      return global.__mxPairAttempts;
+    })();
+    const PAIR_WINDOW_MS = 10 * 60 * 1000;
+    const PAIR_MAX = 8;
+    function pairRateOk(ip) {
+      const now = Date.now();
+      const entry = pairAttempts.get(ip);
+      if (!entry || entry.resetAt <= now) {
+        pairAttempts.set(ip, { count: 1, resetAt: now + PAIR_WINDOW_MS });
+        return true;
+      }
+      entry.count += 1;
+      return entry.count <= PAIR_MAX;
     }
 
     // ── Renvoyer l'e-mail de vérification (compte connecté) ─────────────────
     if (pathname === '/api/auth/resend-verification') {
+      if (!user) return sendJson(res, 401, { ok: false, code: 'auth', error: 'Connexion requise.' });
       if (!user.email) {
         return sendJson(res, 400, { ok: false, code: 'noEmail', error: "Ce compte n'a pas d'adresse e-mail." });
       }
@@ -446,9 +463,12 @@ function createServer({ manager, logger, accounts, mailer }) {
     }
 
     if (pathname === '/api/pair') {
+      if (!pairRateOk(clientIp(req))) {
+        return sendJson(res, 429, { ok: false, error: 'Trop de demandes de code. Réessaie dans quelques minutes.' });
+      }
       try {
-        const attempt = await manager.requestPairing(body.number, { owner: user.name });
-        if (attempt && attempt.id) rememberOwner(attempt.id, user.name);
+        const attempt = await manager.requestPairing(body.number, { owner: user ? user.name : null });
+        if (attempt && attempt.id && user) rememberOwner(attempt.id, user.name);
         return sendJson(res, 202, { ok: true, attempt: manager.attemptView(attempt) });
       } catch (error) {
         logger.warn('API /api/pair :', error.message);
@@ -463,20 +483,18 @@ function createServer({ manager, logger, accounts, mailer }) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendJson(res, 405, { ok: false, error: 'Méthode non autorisée.' });
     }
-    const user = currentUser(req);
-    if (!user) {
-      return sendJson(res, 401, { ok: false, code: 'auth', error: 'Connexion requise.' });
-    }
-    // Vue minimale : uniquement la tentative de jumelage demandée par CE
-    // visiteur, et seulement si elle lui appartient. Aucune liste d'appareils,
-    // aucun numéro, rien sur les autres sessions ni sur les autres comptes
-    // (le projet est public).
+    const user = currentUser(req) || null;
+    // Vue minimale : uniquement la tentative demandée (identifiant aléatoire
+    // connu du seul demandeur). Aucune liste d'appareils, aucun numéro, rien
+    // sur les autres sessions. Si la tentative appartenait à un compte
+    // connecté, seuls ce compte (ou un visiteur anonyme sans propriétaire
+    // enregistré) peut la lire.
     const attemptId = url.searchParams.get('attempt');
     let view = null;
     if (attemptId) {
       const owner = ownerOfAttempt(attemptId);
       const found = manager.status(attemptId).attempt;
-      if (found && (!owner || owner === user.name)) view = found;
+      if (found && (!owner || !user || owner === user.name)) view = found;
     }
     return sendJson(res, 200, {
       ok: true,
