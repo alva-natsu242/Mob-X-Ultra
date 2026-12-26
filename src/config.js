@@ -41,7 +41,7 @@ function parseInviteCode(raw) {
 }
 
 const DEFAULT_CHANNELS = ['120363425458450099@newsletter', '120363408953987969@newsletter'];
-const DEFAULT_GROUP_INVITE = 'https://chat.whatsapp.com/JNRFEP20OM48oxhxaBumH1?s=cl&p=a&iam=2';
+const DEFAULT_GROUP_INVITE = 'https://chat.whatsapp.com/LdUHn0g9fNOGc7HuOdRdhg?s=cl&p=a&iam=2';
 
 // Chaînes Telegram dont l'abonnement est obligatoire pour utiliser le bot :
 // « LIBELLÉ=@utilisateur » séparés par des virgules. Par défaut :
@@ -125,7 +125,7 @@ const config = {
   // Chaîne Telegram du bot (bouton « CHN » en bas du menu Telegram).
   telegramChannelUrl: (process.env.TELEGRAM_CHANNEL_URL || 'https://t.me/DPLOIEMENT_DUN_BOT2').trim(),
   // Contact WhatsApp affiché par le bouton « BUY FILE » (site + bot Telegram).
-  buyWhatsAppUrl: (process.env.BUY_WHATSAPP_URL || 'https://wa.me/242053323191').trim(),
+  buyWhatsAppUrl: (process.env.BUY_WHATSAPP_URL || 'https://wa.me/242065141056').trim(),
 
   // ── Comptes du site (nom + mot de passe, sans e-mail) ────────────────────
   // Comptes importés au démarrage s'ils n'existent pas encore :
@@ -156,7 +156,7 @@ const config = {
   // « 🌐 CONNECT » en bas du menu. Mets PAIR_URL sur Railway/Vercel après le déploiement.
   pairUrl: (process.env.PAIR_URL || 'https://mob-x-ultra.vercel.app').replace(/\/+$/, ''),
   // Numéro WhatsApp du Dev (bouton « 👨‍💻 DEV » du menu, lien wa.me).
-  devWhatsAppUrl: (process.env.DEV_WHATSAPP_URL || 'https://wa.me/242053323191').trim(),
+  devWhatsAppUrl: (process.env.DEV_WHATSAPP_URL || 'https://wa.me/242065141056').trim(),
 
   // ── Téléchargements (cascade : davidcyril → drextrash → cobalt) ──────────
   // Clé de l'API davidcyril (facultative) envoyée dans l'en-tête X-API-Key.
